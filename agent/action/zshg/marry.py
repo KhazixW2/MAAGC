@@ -6,6 +6,7 @@ from maa.custom_action import CustomAction
 from maa.define import NeuralNetworkResult
 from utils import logger
 from utils.screen import screencap
+from utils.task import task_succeeded
 
 import re
 import time
@@ -28,6 +29,12 @@ from .matchMarryProcessor import (
     ChatMatchingDecider,
     MatchmakerMessage,
 )
+
+# 推进到联姻界面的有界参数
+CASTLE_NAV_TIMEOUT = 45.0  # 导航总时间预算（秒）
+CASTLE_SCREEN_WAIT = 8.0  # 单步等待目标页出现的上限（秒）
+CASTLE_LIST_MAX_SCROLLS = 3  # 城堡列表下滑次数预算（全局）
+CASTLE_POLL_INTERVAL = 0.3  # 轮询间隔（秒）
 
 
 @AgentServer.custom_action("MarryProcessor")
@@ -100,6 +107,7 @@ class MarryProcessor(CustomAction):
         self._current_max_attempts = 5
         self._total_candidates = 0
         self._candidate_index = 0
+        self._castle_scrolls_left = CASTLE_LIST_MAX_SCROLLS
 
     def _load_blood_names(self) -> None:
         """
@@ -295,7 +303,66 @@ class MarryProcessor(CustomAction):
         logger.info(f"选择的相亲范围: {'多角色相亲' if is_multi else '单角色相亲'}")
         return is_multi
 
-    # ==================== 前处理阶段 ====================
+    # ==================== 界面导航 ====================
+
+    def _recognize(self, context: Context, node: str) -> bool:
+        """纯识别某个节点是否命中（不做点击）"""
+        img = screencap(context)
+        if img is None:
+            return False
+        result = context.run_recognition(node, img)
+        return bool(result is not None and result.hit)
+
+    def _wait_for(self, context: Context, node: str, timeout: float) -> bool:
+        """轮询等待某个页面出现。
+
+        页面切换有加载时间（点底栏「城堡」后约 5 秒才渲染出城堡页），
+        单帧识别会把「还在加载」误判成「不在该页面」，因此这里轮询等待。
+        """
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self._recognize(context, node):
+                return True
+            time.sleep(CASTLE_POLL_INTERVAL)
+        return False
+
+    def _enter_marry_window(self, context: Context) -> bool:
+        """有界地把界面推进到联姻界面。
+
+        大地图 → 城堡列表 → 城堡主厅 → 联姻界面。
+        每一步都是「动作 → 等待目标页出现」，动作与等待都受 CASTLE_NAV_TIMEOUT
+        总预算约束。旧实现用 CastleHall 跳转链，链里的 CastleSwipeDown 恒命中，
+        一旦进不去城堡就会无限滚动大地图（实测挂死 2 小时 22 分）。
+        """
+        deadline = time.monotonic() + CASTLE_NAV_TIMEOUT
+        while time.monotonic() < deadline:
+            if self._recognize(context, "CastleMarryWindow"):
+                return True
+            if self._recognize(context, "CastleHallScreen"):
+                # 城堡主厅 → 点「联姻」，等联姻界面出现
+                context.run_task("CastleMarryEntry")
+                self._wait_for(context, "CastleMarryWindow", CASTLE_SCREEN_WAIT)
+                continue
+            if self._recognize(context, "CastleListScreen"):
+                # 城堡列表 → 找到「城堡主厅」点进去，等主厅出现
+                self._enter_castle_hall(context)
+                continue
+            # 其它状态（大概率是大地图）→ 点底栏「城堡」，等城堡列表出现
+            context.run_task("CastleEntry")
+            self._wait_for(context, "CastleListScreen", CASTLE_SCREEN_WAIT)
+        return self._recognize(context, "CastleMarryWindow")
+
+    def _enter_castle_hall(self, context: Context) -> None:
+        """在城堡列表中下滑查找「城堡主厅」（有界），点进去并等主厅出现。"""
+        for _ in range(CASTLE_LIST_MAX_SCROLLS + 1):
+            # 「城堡主厅」可见时点击会成功；不可见时节点超时并返回失败
+            if task_succeeded(context.run_task("CastleHallEntry")):
+                break
+            if self._castle_scrolls_left <= 0:
+                break
+            self._castle_scrolls_left -= 1
+            context.run_task("CastleSwipeDown")
+        self._wait_for(context, "CastleHallScreen", CASTLE_SCREEN_WAIT)
 
     def _pre_process(self, context: Context) -> list:
         """
@@ -317,11 +384,7 @@ class MarryProcessor(CustomAction):
 
     def _check_marriage_eligibility(self, context: Context) -> bool:
         """检查联姻资格：进入联姻界面、检查对象数量、回信数量"""
-        context.run_task("CastleHall")
-
-        if not context.run_recognition(
-            "CastleMarryWindow", screencap(context)
-        ).hit:
+        if not self._enter_marry_window(context):
             logger.error("联姻界面未进入,可能存在Bug")
             return False
 

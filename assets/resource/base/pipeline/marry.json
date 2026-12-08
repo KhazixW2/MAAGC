@@ -1,42 +1,91 @@
 {
     "CastleEntry": {
-        "recognition": "OCR",
+        "attach": {
+            "description": "大地图底栏进入城堡（页签是暗色图标，OCR 认不出「城堡」二字，改用图标模板匹配）"
+        },
+        "recognition": "TemplateMatch",
+        "template": "UI/CastleTab.png",
         "roi": [
-            15,
-            1166,
-            686,
-            114
+            400,
+            1150,
+            200,
+            130
         ],
+        "threshold": 0.6,
         "action": "Click",
-        "target": true,
-        "post_delay": 500,
-        "expected": "城堡",
-        "timeout": 2000
+        "post_delay": 1000,
+        "timeout": 3000,
+        "next": []
     },
-    "CastleHall": {
-        "next": [
-            "CastleMarryWindow",
-            "[JumpBack]CastleMarryEntry",
-            "[JumpBack]CastleHallEntry",
-            "[JumpBack]CastleEntry",
-            "[JumpBack]CastleSwipeDown"
-        ],
-        "timeout": 2000
-    },
-    "CastleHallEntry": {
+    "CastleListScreen": {
+        "attach": {
+            "description": "当前处于城堡列表页（标题栏为「城堡」）"
+        },
         "recognition": "OCR",
         "expected": [
-            "城堡主厅"
+            "^城堡$"
         ],
         "roi": [
-            60,
-            391,
-            609,
-            795
+            167,
+            0,
+            421,
+            75
+        ]
+    },
+    "CastleHallScreen": {
+        "attach": {
+            "description": "当前处于城堡主厅页（标题栏为「城堡主厅」）"
+        },
+        "recognition": "OCR",
+        "expected": [
+            "^城堡主厅$"
+        ],
+        "roi": [
+            167,
+            0,
+            421,
+            75
+        ]
+    },
+    "CastleHallEntry": {
+        "attach": {
+            "description": "点击城堡列表里的「城堡主厅」（可见才点得动，不可见时节点超时失败）"
+        },
+        "recognition": "OCR",
+        "expected": [
+            "^城堡主厅$"
+        ],
+        "roi": [
+            107,
+            246,
+            526,
+            774
         ],
         "action": "Click",
         "post_delay": 1000,
-        "timeout": 2000
+        "timeout": 2000,
+        "next": []
+    },
+    "CastleSwipeDown": {
+        "attach": {
+            "description": "下滑城堡建筑列表（联姻导航专用，滑一次让「城堡主厅」进入视野）"
+        },
+        "action": "Swipe",
+        "begin": [
+            377,
+            800,
+            1,
+            1
+        ],
+        "end": [
+            381,
+            650,
+            1,
+            1
+        ],
+        "post_delay": 1000,
+        "timeout": 2000,
+        "next": []
     },
     "CastleMarryEntry": {
         "attach": {
