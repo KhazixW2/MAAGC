@@ -47,7 +47,7 @@ class FakeContext:
         self.tasker = SimpleNamespace()
         self.tasker.controller = FakeController(self, advance_on_click)
 
-    def run_recognition(self, node, _img):
+    def run_recognition(self, node, _img, pipeline_override=None):
         hit = False
         best = None
         if self.state == "task_panel" and node == "InTaskPannel":

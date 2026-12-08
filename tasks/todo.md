@@ -1314,7 +1314,41 @@ numpy 崩溃 **0** 次 ✓，整轮只有 3 条 ERROR（一场真实战败，流
 测试替身有两处要跟着改：假截图必须是 uint8 numpy 数组（`utils.screen.screencap`
 会校验类型，`object()` 会被当成「截图失效」），假 context 要带 `tasker.stopping`。
 
-### 二十、待办
+### 二十、第二轮复查（子代理交叉扫描后）
+
+第一轮之外又扫出一批重复，一并收敛：
+
+**Bug**
+
+- `role_utils.py` 还有 5 处 `run_recognition(node, screencap(context), pipeline_override=…)`
+  没走 `recognize()`——上一轮的正则只匹配「没有第三个参数」的形式，带
+  `pipeline_override` 的漏掉了。这些照样会把可能为 `None` 的截图喂进去。
+  给 `recognize()` 加上 `pipeline_override` 参数后全部改掉。
+  顺带：`PanelPropertyItemCheck` / `PanelPropertyNumCheck` 和
+  `PanelBloodNameCheck` / `PanelBloodPercentCheck` 原本各截两次图
+  （同一块面板读两遍），现在共用一帧。
+
+**冗余合并**
+
+| 重复项 | 处理 |
+| --- | --- |
+| 「点完城市误开商城」的恢复块在 fight_utils / fight_processor 各一份 | 抽 `close_shop_overlay()` |
+| `run_recognition("TravelDialog", img).hit` 散在 7 处 | 抽 `travel_dialog_open()` |
+| `wait_until` 出现后仍有 4 处手写轮询 | `wait_for_map_layer`、图层弹窗等待、`_wait_for_dialog_closed` 改用它 |
+| `target_desc` 只赋值一次就只用一次 | 内联回字面量 |
+
+**注释纠错**
+
+`fight_processor.py` 和 `fight_utils.py` 里两处注释写着「付费选项一律不点」，
+但 `resolve_travel_dialog()` 明确会先试付费项（能用交通工具、省一个月游戏时间）。
+按实现改注释。
+
+**子代理的一条误报**（已用日志证伪，**没有**改代码）：
+它说 `TravelDialog_BoatDisabled` 的 ROI 是旧的、判据几乎永不触发。翻
+23:31 那次实跑日志：该节点 **20 次全部 Succeeded**（识别到「无此交通工具」），
+付费项因此正确地被跳过 20 次。ROI 没坏，不动。
+
+### 二十一、待办
 
 - 战斗分类器把「我方单位的蓝色状态条」判成环境目标这条**没修**：
   `_find_status_bar_cells` 的实体长条判定（宽 + 特定高度区间）与

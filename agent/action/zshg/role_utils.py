@@ -103,10 +103,14 @@ def extract_potential(context: Context) -> Potential:
         attr_roi = [attr_x - 20, attr_y, 160, 35]  # 宽度增加 20 像素
         val_roi = [val_x - 20, val_y, 160, 35]  # 宽度增加 20 像素
 
+        # 属性名和属性值在同一块面板上，用同一帧画面识别
+        panel_img = screencap(context)
+
         # 识别属性名
-        reco_attr = context.run_recognition(
+        reco_attr = recognize(
+            context,
             "PanelPropertyItemCheck",
-            screencap(context),
+            panel_img,
             pipeline_override={
                 "PanelPropertyItemCheck": {
                     "expected": [attr_name, attr_name[0]],
@@ -116,9 +120,10 @@ def extract_potential(context: Context) -> Potential:
         )
 
         # 识别属性值
-        reco_val = context.run_recognition(
+        reco_val = recognize(
+            context,
             "PanelPropertyNumCheck",
-            screencap(context),
+            panel_img,
             pipeline_override={"PanelPropertyNumCheck": {"roi": val_roi}},
         )
 
@@ -184,15 +189,19 @@ def extract_bloodlines(context: Context) -> Bloodline:
     ]
 
     # 5. 识别血脉名称和浓度
-    reco_names = context.run_recognition(
+    blood_img = screencap(context)
+
+    reco_names = recognize(
+        context,
         "PanelBloodNameCheck",
-        screencap(context),
+        blood_img,
         pipeline_override={"PanelBloodNameCheck": {"roi": name_roi}},
     )
 
-    reco_percents = context.run_recognition(
+    reco_percents = recognize(
+        context,
         "PanelBloodPercentCheck",
-        screencap(context),
+        blood_img,
         pipeline_override={"PanelBloodPercentCheck": {"roi": percent_roi}},
     )
 
@@ -267,7 +276,8 @@ def extract_features(context: Context, max_swipe_count: int = 5) -> list:
         and swipe_count < max_swipe_count
     ):
         # 识别当前页特性
-        reco_features = context.run_recognition(
+        reco_features = recognize(
+            context,
             "PanelFeatureCheck",
             screencap(context),
             pipeline_override={"PanelFeatureCheck": {"roi": feature_roi}},

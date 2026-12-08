@@ -16,7 +16,7 @@ from maa.context import Context
 from maa.custom_action import CustomAction
 
 from utils import logger
-from utils.screen import screencap
+from utils.screen import screencap, wait_until
 from utils.task import task_succeeded
 
 import action.fight.fight_utils as fight_utils
@@ -42,19 +42,19 @@ def _dialog_visible(context: Context, img) -> bool:
     """旅行弹窗存在时，不能使用弹窗背后的地图按钮作为就绪信号。"""
     return bool(
         context.run_recognition("Event_PirateRaid_TravelDialog", img).hit
-        or context.run_recognition("TravelDialog", img).hit
+        or fight_utils.travel_dialog_open(context, img)
     )
 
 
 def _wait_for_dialog_closed(context: Context, timeout: float = 6.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if context.tasker.stopping:
-            return False
-        img = screencap(context)
-        if img is not None and not _dialog_visible(context, img):
-            return True
-        time.sleep(0.25)
+    """等旅行弹窗消失（海盗链点的是固定航行确认按钮）。"""
+    if wait_until(
+        context,
+        lambda img: not _dialog_visible(context, img),
+        timeout,
+        0.25,
+    ):
+        return True
     logger.error("旅行弹窗点击后仍未关闭")
     return False
 
@@ -79,7 +79,7 @@ def _handle_visible_travel_dialog(context: Context, img) -> bool:
             return False
         return _wait_for_dialog_closed(context)
 
-    if context.run_recognition("TravelDialog", img).hit:
+    if fight_utils.travel_dialog_open(context, img):
         if context.run_recognition("TravelDialog_ChooseFast", img).hit:
             node = "TravelDialog_ChooseFast"
             label = "快速传送"

@@ -53,7 +53,12 @@ def _miss() -> Any:
     )
 
 
-def recognize(context: Context, node: str, img: Optional[Any] = None) -> Any:
+def recognize(
+    context: Context,
+    node: str,
+    img: Optional[Any] = None,
+    pipeline_override: Optional[dict] = None,
+) -> Any:
     """识别一个节点；截图不可用时返回「未命中」，而不是抛异常。
 
     ``Context.run_recognition`` 只接受 uint8 的 numpy 数组，传 None 或空字节
@@ -65,6 +70,7 @@ def recognize(context: Context, node: str, img: Optional[Any] = None) -> Any:
         context: MAA 上下文对象
         node: pipeline 节点名
         img: 已截好的画面；为 None 时现截一张
+        pipeline_override: 临时覆盖节点的识别参数（ROI/expected 等）
 
     Returns:
         识别结果；截图不可用时返回「未命中」的占位结果
@@ -73,7 +79,7 @@ def recognize(context: Context, node: str, img: Optional[Any] = None) -> Any:
         img = screencap(context)
     if img is None:
         return _miss()
-    reco = context.run_recognition(node, img)
+    reco = context.run_recognition(node, img, pipeline_override)
     if reco is None:
         return _miss()
     return reco

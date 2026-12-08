@@ -44,7 +44,7 @@ class _Context:
         self.tasks = []
         self.tasker = SimpleNamespace(controller=_Controller(), stopping=False)
 
-    def run_recognition(self, node, img=None):
+    def run_recognition(self, node, img=None, pipeline_override=None):
         hit = self.hits.get(node, False)
         return SimpleNamespace(
             hit=hit,

@@ -23,7 +23,7 @@ class FakeContext:
         self.run_tasks = []
         self.tasker = SimpleNamespace(stopping=False)
 
-    def run_recognition(self, node, img):
+    def run_recognition(self, node, img, pipeline_override=None):
         hit = img is self.resumed_img and node == BATTLE_READY_NODE
         return SimpleNamespace(hit=hit, all_results=[])
 

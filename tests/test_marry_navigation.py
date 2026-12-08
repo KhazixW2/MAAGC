@@ -77,7 +77,7 @@ class FakeMarryContext:
         roi = PIPELINE[node].get("roi")
         return self._title_text() if roi == TITLE_ROI else self._list_text()
 
-    def run_recognition(self, node, img=None):
+    def run_recognition(self, node, img=None, pipeline_override=None):
         if node not in PIPELINE:
             return SimpleNamespace(hit=False, all_results=[])
         hit = _matches(node, self._text_for(node))

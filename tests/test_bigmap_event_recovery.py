@@ -40,7 +40,7 @@ class _Context:
         self._bigmap_after = bigmap_after
         self._bigmap_calls = 0
 
-    def run_recognition(self, node, img=None):
+    def run_recognition(self, node, img=None, pipeline_override=None):
         if node == "UI_MainWindows":
             self._bigmap_calls += 1
             return SimpleNamespace(hit=self._bigmap_calls > self._bigmap_after)

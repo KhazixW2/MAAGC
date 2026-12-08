@@ -25,7 +25,7 @@ class _Context:
         self.tasker = SimpleNamespace(stopping=False)
         self._boxes = boxes_by_node
 
-    def run_recognition(self, node, image):
+    def run_recognition(self, node, image, pipeline_override=None):
         boxes = self._boxes.get(node, [])
         results = [
             SimpleNamespace(box=tuple(box), score=1.0) for box in boxes

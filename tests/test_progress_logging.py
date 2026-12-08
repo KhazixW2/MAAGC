@@ -176,7 +176,7 @@ class ItemGainBannerTests(unittest.TestCase):
             self.recognitions = []
             self.tasks = []
 
-        def run_recognition(self, node, img=None):
+        def run_recognition(self, node, img=None, pipeline_override=None):
             self.recognitions.append(node)
             hit = self.hits.pop(0) if self.hits else False
             return SimpleNamespace(hit=hit)
@@ -224,7 +224,7 @@ class ItemGainBannerTests(unittest.TestCase):
         order = []
 
         class _CityContext(self._Context):
-            def run_recognition(self, node, img=None):
+            def run_recognition(self, node, img=None, pipeline_override=None):
                 self.recognitions.append(node)
                 return SimpleNamespace(hit=node == "EnterCity", best_result=None)
 
@@ -258,7 +258,7 @@ class ItemGainBannerEventTests(unittest.TestCase):
             self.bigmap_hit = bigmap_hit
             self.tasks = []
 
-        def run_recognition(self, node, img=None):
+        def run_recognition(self, node, img=None, pipeline_override=None):
             if node == fu.ITEM_GAIN_BANNER_NODE:
                 return SimpleNamespace(hit=self.banner_hit)
             if node == "UI_MainWindows":

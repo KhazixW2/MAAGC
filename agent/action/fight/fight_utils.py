@@ -246,12 +246,13 @@ def switch_map_layer(
         if not task_succeeded(context.run_task(MAP_LAYER_POPUP_OPEN_NODE)):
             logger.error("点击地图页签失败，无法打开图层弹窗")
             return False
-        deadline = time.monotonic() + MAP_LAYER_POPUP_TIMEOUT
-        while time.monotonic() < deadline:
-            time.sleep(0.3)
-            options = _map_layer_options(context)
-            if options:
-                break
+
+        def popup_has_options(img: Any) -> bool:
+            nonlocal options
+            options = _map_layer_options(context, img)
+            return bool(options)
+
+        wait_until(context, popup_has_options, MAP_LAYER_POPUP_TIMEOUT, 0.3)
 
     names = [name for name, _ in options]
     matched = None
@@ -281,12 +282,13 @@ def wait_for_map_layer(
     context: Context, target_name: str, timeout: float = 8.0
 ) -> bool:
     """等待底部页签显示目标图层名。"""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        current = read_map_layer_name(context)
-        if _same_layer(current, target_name):
-            return True
-        time.sleep(0.3)
+    if wait_until(
+        context,
+        lambda img: _same_layer(read_map_layer_name(context, img), target_name),
+        timeout,
+        0.3,
+    ):
+        return True
     logger.warning(
         f"等待图层 {target_name} 超时，当前为 {read_map_layer_name(context)}"
     )
@@ -420,6 +422,57 @@ def _dismiss_pending_event(context: Context, img: Any) -> Optional[str]:
     return event_name
 
 
+def travel_dialog_open(context: Context, img: Optional[Any] = None) -> bool:
+    """旅行弹窗是否还盖在屏幕上。
+
+    旅行弹窗覆盖在大地图上时，底层的地图按钮仍然能识别到，所以判断
+    「现在是不是卡在旅行弹窗里」必须用这个，而不是靠地图节点的命中情况。
+
+    Args:
+        context: MAA 上下文对象
+        img: 已截好的画面；为 None 时现截一张
+
+    Returns:
+        弹窗还在返回 True；截图失败或弹窗已关返回 False
+    """
+    if img is None:
+        img = screencap(context)
+    if img is None:
+        return False
+    return context.run_recognition("TravelDialog", img).hit
+
+
+def close_shop_overlay(context: Context, nudge_map: bool = False) -> bool:
+    """点完城市后如果误开了商城，把它关掉。
+
+    城市图标可能正好压在地图右侧的宝箱/商城图标上，「点城市」会点歪，
+    打开商城而不是进城。商城保留全局底栏，后续识别全部落空。
+
+    Args:
+        context: MAA 上下文对象
+        nudge_map: 是否顺便把地图横向挪一点再试（挪开后城市图标不再重叠）
+
+    Returns:
+        确实打开过商城并已关闭返回 True，否则返回 False
+    """
+    after_img = screencap(context)
+    if after_img is None or not context.run_recognition(
+        "ShopScreen", after_img
+    ).hit:
+        return False
+
+    logger.warning(
+        "进入城市时误开商城（城市图标与地图图标重叠），关闭商城"
+        + ("并挪动地图后重试" if nudge_map else "后继续")
+    )
+    context.run_task("BackButton_500ms")
+    time.sleep(0.5)
+    if nudge_map:
+        context.run_task("Map_MoveMainCityLeft")
+        time.sleep(0.5)
+    return True
+
+
 def ensure_task_panel_open(context: Context) -> None:
     """确保主城任务板处于打开状态（没开就点开）。
 
@@ -484,10 +537,7 @@ def _click_travel_option(context: Context, option_node: str) -> bool:
     if not context.tasker.controller.post_click(x, y).wait().succeeded:
         return False
     time.sleep(1.5)
-    after = screencap(context)
-    if after is None:
-        return True
-    return not context.run_recognition("TravelDialog", after).hit
+    return not travel_dialog_open(context)
 
 
 # 旅行弹窗的处理结果
@@ -531,8 +581,7 @@ def resolve_travel_dialog(context: Context) -> str:
     # 兜底：点小窗右上角的关闭按钮
     if task_succeeded(context.run_task("TravelDialog_CloseButton")):
         time.sleep(0.5)
-        after = screencap(context)
-        if after is None or not context.run_recognition("TravelDialog", after).hit:
+        if not travel_dialog_open(context):
             logger.info("旅行弹窗：已用小窗关闭按钮关闭（未传送）")
             return TRAVEL_CLOSED
     logger.warning("旅行弹窗无法处理（出行方式都不可用，关闭按钮也没生效）")
@@ -570,11 +619,11 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
             logger.debug(f"主城任务板已就绪 ({step + 1}/{max_steps})")
             return True
 
-        if context.run_recognition("TravelDialog", img).hit:
+        if travel_dialog_open(context, img):
             state = "travel_dialog"
             if not accept_state(state):
                 return False
-            logger.info("进入任务板途中出现旅行弹窗，优先选免费的出行方式")
+            logger.info("进入任务板途中出现旅行弹窗，按免费→花钱→步行尝试出行方式")
             travel_result = resolve_travel_dialog(context)
             if travel_result == TRAVEL_FAILED:
                 logger.warning("旅行弹窗无法处理，留在当前城市继续")
@@ -620,7 +669,6 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
                     return False
                 button_x += button_width // 2
                 button_y = button_center_y
-                target_desc = "目标城市"
             else:
                 # 目标城市不在这张自由日城市列表里（列表是活动指定的几个城市）。
                 # 这里不去点列表里别的城市：跨王国的「前往」会弹出旅行提示，
@@ -638,7 +686,7 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
                 .succeeded
             )
             logger.info(
-                f"自由日按同行按钮进入{target_desc}: "
+                f"自由日按同行按钮进入目标城市: "
                 f"({button_x}, {button_y}), succeeded={clicked}"
             )
             if not clicked:
@@ -682,18 +730,7 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
             # 城市图标可能正好压在地图右侧的宝箱/商城图标上，「点城市」会点歪，
             # 打开商城。商城保留全局底栏，后续识别全部落空，表现为
             # 「进入任务板遇到未知画面」。这里关掉商城、把地图横向挪一点再试。
-            after_img = screencap(context)
-            if after_img is not None and context.run_recognition(
-                "ShopScreen", after_img
-            ).hit:
-                logger.warning(
-                    "进入城市时误开商城（城市图标与地图图标重叠），"
-                    "关闭商城并挪动地图后重试"
-                )
-                context.run_task("BackButton_500ms")
-                time.sleep(0.5)
-                context.run_task("Map_MoveMainCityLeft")
-                time.sleep(0.5)
+            close_shop_overlay(context, nudge_map=True)
             continue
 
         logger.error(

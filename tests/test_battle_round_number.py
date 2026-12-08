@@ -25,7 +25,7 @@ class _Context:
         self._texts = texts
         self._index = 0
 
-    def run_recognition(self, node, image):
+    def run_recognition(self, node, image, pipeline_override=None):
         assert node == "FightRoundNumber", f"意外的识别节点: {node}"
         if self._index < len(self._texts):
             texts = self._texts[self._index]
@@ -51,7 +51,7 @@ class _ButtonContext:
         self._round_index = 0
         self._popup = popup
 
-    def run_recognition(self, node, image):
+    def run_recognition(self, node, image, pipeline_override=None):
         if node == "FightEndRound":
             if len(self._button_states) > 1:
                 state = self._button_states.pop(0)

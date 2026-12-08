@@ -4,9 +4,31 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
 import action.fight.fight_utils as fight_utils  # noqa: E402
+
+# 假的截图：utils.screen.screencap 会校验类型，必须是 uint8 numpy 数组
+_IMG = numpy.zeros((4, 4, 3), dtype=numpy.uint8)
+
+
+class _Job:
+    def __init__(self, value):
+        self.succeeded = True
+        self._value = value
+
+    def wait(self):
+        return self
+
+    def get(self):
+        return self._value
+
+
+class _Controller:
+    def post_screencap(self):
+        return _Job(_IMG)
 
 
 class FakeLayerContext:
@@ -19,9 +41,9 @@ class FakeLayerContext:
         self.popup_opened = False
         self.tasks = []
         self.overrides = []
-        self.tasker = SimpleNamespace(stopping=False)
+        self.tasker = SimpleNamespace(stopping=False, controller=_Controller())
 
-    def run_recognition(self, node, img=None):
+    def run_recognition(self, node, img=None, pipeline_override=None):
         if node == fight_utils.MAP_LAYER_TAB_NODE:
             results = (
                 [SimpleNamespace(text=self.layer_name, box=[0, 0, 10, 10])]

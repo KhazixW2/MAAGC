@@ -29,7 +29,7 @@ def _recovery_state(context: Context, img: Any = None) -> str:
         return "unknown"
     # 交通确认弹窗覆盖在大地图上时，底层 UI_MainWindows 仍会命中。
     # 必须先处理弹窗，否则后续所有城市滑动都会落在遮罩上。
-    if context.run_recognition("TravelDialog", img).hit:
+    if fight_utils.travel_dialog_open(context, img):
         return "travel_dialog"
     # 商城页保留全局底栏，UI_MainWindows（底栏右下的佣兵团图标）会误命中，
     # 必须在大地图判据之前分流，否则会以为自己在地图上，永远退不出商城。
@@ -85,7 +85,7 @@ def _recover_yearly_to_bigmap(context: Context, max_steps: int = YEARLY_RECOVERY
 
         # 最上层通用提示会遮住佣兵加入等事件按钮；旅行弹窗正文含“前往”，
         # 已由更严格的 TravelDialog 单独识别，不能再把所有“提示”都当旅行。
-        if context.run_recognition("TravelDialog", img).hit:
+        if fight_utils.travel_dialog_open(context, img):
             state = "travel_dialog"
         elif context.run_recognition("PopUpWindowTip", img).hit:
             logger.debug(
@@ -298,19 +298,7 @@ def _ensure_at_target_city(context: Context, target_city: str) -> tuple:
                 # 的固定偏移会点到那个图标上，打开商城而不是进城。
                 # 点完先确认没有进入覆盖面板，是就关掉它并继续滑动找下一个位置，
                 # 不能把「点歪了」当成「已到达目标城市」。
-                after_click = screencap(context)
-                if (
-                    after_click is not None
-                    and context.run_recognition(
-                        "ShopScreen", after_click
-                    ).hit
-                ):
-                    logger.warning(
-                        "点击目标城市后打开了商城（可能点到重叠的地图图标），"
-                        "退回大地图后继续寻找"
-                    )
-                    context.run_task("BackButton_500ms")
-                    time.sleep(0.5)
+                if fight_utils.close_shop_overlay(context):
                     continue
                 # 跨王国城市会触发「前往[王国]」传送弹窗。三种已知格式：
                 #   - 赫雷斯特：庄园传送 (1000银) / 航海 (1月)
@@ -329,7 +317,8 @@ def _ensure_at_target_city(context: Context, target_city: str) -> tuple:
                 )
                 # 弹窗右上角那个大红叉属于后面那个面板，点它没有任何效果；
                 # 真正能关掉弹窗的是各出行方式小窗里的「确定」。
-                # 优先免费「传送」，付费选项一律不点。
+                # 出行方式按「免费 → 花钱 → 步行」尝试：花钱项能用交通工具、
+                # 省一个月游戏时间，所以排在步行之前。
                 travel_result = fight_utils.resolve_travel_dialog(context)
                 if travel_result == fight_utils.TRAVEL_TRAVELED:
                     logger.info("旅行弹窗已关闭，且已传送")
