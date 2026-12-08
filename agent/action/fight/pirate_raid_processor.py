@@ -139,21 +139,17 @@ def _tap(context: Context, node: str, label: str) -> bool:
 
 def _wait_for_map_screen(context: Context, timeout: float) -> bool:
     """等待回到地图画面：结算面板消失且底部图层页签可读。"""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if context.tasker.stopping:
-            return False
-        img = screencap(context)
-        if img is None:
-            time.sleep(0.2)
-            continue
-        if context.run_recognition("Event_PirateRaid_VictoryConfirm", img).hit:
-            time.sleep(0.3)
-            continue
-        if fight_utils.read_map_layer_name(context, img):
-            return True
-        time.sleep(0.3)
-    return False
+    return wait_until(
+        context,
+        lambda img: (
+            not context.run_recognition(
+                "Event_PirateRaid_VictoryConfirm", img
+            ).hit
+            and bool(fight_utils.read_map_layer_name(context, img))
+        ),
+        timeout,
+        0.3,
+    )
 
 
 def _dismiss_random_popup(context: Context) -> bool:

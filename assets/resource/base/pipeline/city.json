@@ -177,7 +177,7 @@
         "timeout": 2000
     },
     "TravelDialog_ChooseSlow": {
-        "doc": "调用前必须先命中 TravelDialog；固定点击上方步行/航海行的可用确认按钮",
+        "doc": "调用前必须先命中 TravelDialog；固定点击上方步行/航海行的可用确认按钮。注意这是写死坐标（DirectHit），步行行的确定按钮是灰的时点了没反应、弹窗不会消失——年度流程已改用 utils.screen 的行匹配实现，只有海盗链还在用这个节点",
         "recognition": "DirectHit",
         "target": [
             470,
