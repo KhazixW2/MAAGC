@@ -143,17 +143,11 @@ def _recover_yearly_to_bigmap(context: Context, max_steps: int = YEARLY_RECOVERY
             time.sleep(0.5)
             continue
         if state == "travel_dialog":
-            # 只走已知的步行兜底，避免在交通资源状态不明时重复购买/消耗。
-            result = context.run_task("TravelDialog_ChooseSlow")
-            if not fight_utils._task_succeeded(result):
-                return False
-            time.sleep(1.0)
-            # 有些王国的步行确认按钮是灰的（不可用），点完弹窗不会消失。
-            # 这时关掉弹窗、在当前城市继续，不该让整轮年度推进停掉。
-            if recognize(context, "TravelDialog").hit:
-                logger.warning("旅行弹窗的步行不可用，关闭弹窗在当前城市继续")
-                context.run_task("TravelDialog_Close")
-                time.sleep(0.5)
+            # 优先选免费的出行方式（「传送」，0 银币）；付费项一律不点，
+            # 宁可留在当前城市也不替用户花钱。
+            if fight_utils.resolve_travel_dialog(context) == fight_utils.TRAVEL_FAILED:
+                logger.warning("旅行弹窗无法处理，留在当前城市继续")
+            time.sleep(0.5)
             continue
         if state == "shop":
             # 商城页：走右上角返回箭头，退回大地图（商城里有付费档位，不能乱点）
@@ -340,47 +334,22 @@ def _ensure_at_target_city(context: Context, target_city: str) -> tuple:
                     return True, True
 
                 logger.info(
-                    f"检测到跨王国传送弹窗，尝试快传送进入 {target_city}"
+                    f"检测到跨王国传送弹窗，尝试进入 {target_city}"
                 )
-                # 先看「乘船」是否被标记为「无此交通工具」/「已使用」等。
-                # 如果禁用文字出现在「乘船」行，就跳过快传送直接走步行。
-                if context.run_recognition(
-                    "TravelDialog_BoatDisabled", travel_img
-                ).hit:
-                    logger.info(
-                        "检测到「乘船」禁用（无交通工具/已使用），跳过快传送"
-                    )
-                else:
-                    context.run_task("TravelDialog_ChooseFast")
-                    time.sleep(2.5)
-                    post_fast_img = screencap(context)
-                    if not context.run_recognition(
-                        "TravelDialog", post_fast_img
-                    ).hit:
-                        logger.info("快传送成功，弹窗已关闭")
-                        return True, True
-                    logger.warning(
-                        "快传送确认后弹窗仍存在（可能点中禁用按钮），回退到步行"
-                    )
-                # 回退到步行（最稳的兜底）
-                context.run_task("TravelDialog_ChooseSlow")
-                time.sleep(2.5)
-                post_slow_img = screencap(context)
-                if context.run_recognition(
-                    "TravelDialog", post_slow_img
-                ).hit:
-                    # 有些王国的步行确认按钮是灰的（不可用），点完弹窗不会消失。
-                    # 目标城市不可达就不可达：关掉弹窗，在当前城市继续推进，
-                    # 不该因为一次传送失败把整轮年度推进判死。
-                    logger.warning(
-                        f"步行/航海不可用，目标城市 {target_city} 不可达，"
-                        "关闭弹窗在当前城市继续"
-                    )
-                    context.run_task("TravelDialog_Close")
-                    time.sleep(0.5)
-                    return True, False
-                logger.info("步行/航海确认成功，弹窗已关闭")
-                return True, True
+                # 弹窗右上角那个大红叉属于后面那个面板，点它没有任何效果；
+                # 真正能关掉弹窗的是各出行方式小窗里的「确定」。
+                # 优先免费「传送」，付费选项一律不点。
+                travel_result = fight_utils.resolve_travel_dialog(context)
+                if travel_result == fight_utils.TRAVEL_TRAVELED:
+                    logger.info("旅行弹窗已关闭，且已传送")
+                    return True, True
+                # 只关掉了弹窗、没有传送：目标城市跨王国且当前没有可用出行方式，
+                # 留在当前城市继续推进，不该因为一次传送失败把整轮年度推进判死。
+                logger.warning(
+                    f"目标城市 {target_city} 需要跨王国旅行但当前无法前往，"
+                    "留在当前城市继续"
+                )
+                return True, False
 
     return False, False
 

@@ -59,17 +59,99 @@
         "pre_delay": 600,
         "timeout": 2000
     },
-    "TravelDialog_ChooseFast": {
-        "doc": "选择旅行弹窗下排的付费选项（乘船/庄园传送）。选项文字的横向位置随王国布局变化，改为直接识别下排右侧的确定按钮",
+    "TravelDialog_FreeOption": {
+        "doc": "旅行弹窗里免费的出行方式（「传送」，0 银币、不消耗月份）。只识别不点击，具体确定按钮由 Python 按行匹配后点",
+        "recognition": "OCR",
+        "expected": [
+            "^传送$"
+        ],
+        "roi": [
+            40,
+            480,
+            400,
+            400
+        ],
+        "timeout": 2000
+    },
+    "TravelDialog_WalkOption": {
+        "doc": "旅行弹窗里消耗 1 个月的出行方式（步行/航海）",
+        "recognition": "OCR",
+        "expected": [
+            "步行",
+            "航海"
+        ],
+        "roi": [
+            40,
+            480,
+            400,
+            400
+        ],
+        "timeout": 2000
+    },
+    "TravelDialog_PaidOption": {
+        "doc": "旅行弹窗里花钱的出行方式（乘船/庄园传送）。能用交通工具、省一个月游戏时间，优先级排在步行之前",
+        "recognition": "OCR",
+        "expected": [
+            "^庄园传送$",
+            "^乘船$"
+        ],
+        "roi": [
+            40,
+            480,
+            400,
+            400
+        ],
+        "timeout": 2000
+    },
+    "TravelDialog_CloseButton": {
+        "doc": "旅行弹窗小窗右上角的关闭按钮。所有出行方式都不可用时用它兜底，保证弹窗一定关得掉",
+        "recognition": "TemplateMatch",
+        "template": "close.png",
+        "roi": [
+            600,
+            340,
+            120,
+            120
+        ],
+        "threshold": 0.6,
+        "action": "Click",
+        "post_delay": 1000,
+        "timeout": 2000
+    },
+    "TravelDialog_ConfirmButtons": {
+        "doc": "旅行弹窗各出行方式小窗里的确定按钮（识别用，不直接点击）",
         "recognition": "OCR",
         "expected": [
             "确定"
         ],
         "roi": [
-            430,
-            700,
+            420,
+            560,
             200,
-            130
+            320
+        ],
+        "timeout": 2000
+    },
+    "TravelDialog_ChooseFast": {
+        "doc": "调用前必须先命中 TravelDialog；点击乘船/庄园传送一行的确认按钮（付费项，仅海盗链的固定航行使用）",
+        "recognition": "OCR",
+        "expected": [
+            "庄园传送",
+            "乘船"
+        ],
+        "roi": [
+            40,
+            480,
+            400,
+            400
+        ],
+        "order_by": "Vertical",
+        "target": true,
+        "target_offset": [
+            385,
+            60,
+            0,
+            0
         ],
         "action": "Click",
         "post_delay": 2500,
@@ -116,20 +198,6 @@
             330,
             100,
             160
-        ],
-        "action": "Click",
-        "post_delay": 1000,
-        "timeout": 2000
-    },
-    "TravelDialog_Close": {
-        "doc": "关闭旅行弹窗。弹窗高度随选项数量变化，关闭按钮位置不固定，改用红色叉号模板匹配",
-        "recognition": "TemplateMatch",
-        "template": "close.png",
-        "roi": [
-            610,
-            180,
-            100,
-            300
         ],
         "action": "Click",
         "post_delay": 1000,

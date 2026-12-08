@@ -445,6 +445,94 @@ def ensure_task_accepted(context: Context) -> bool:
     return False
 
 
+def _click_travel_option(context: Context, option_node: str) -> bool:
+    """在旅行弹窗里点某个出行方式小窗的「确定」。
+
+    弹窗右上角那个大红叉属于后面那个面板，点它没有任何效果；真正能关掉弹窗的
+    是各出行方式小窗里的「确定」。出行方式的文字位置随王国布局变化，所以先按
+    文字找到那一行，再点它下方最近的「确定」。
+
+    Returns:
+        bool: 点击成功且弹窗已关闭
+    """
+    img = screencap(context)
+    if img is None:
+        return False
+    option = context.run_recognition(option_node, img)
+    buttons = context.run_recognition("TravelDialog_ConfirmButtons", img)
+    if not option.hit or option.best_result is None:
+        return False
+    if not buttons.hit or not buttons.filtered_results:
+        return False
+
+    option_y = int(option.best_result.box[1]) + int(option.best_result.box[3]) // 2
+    centers = [
+        (int(b.box[0]) + int(b.box[2]) // 2, int(b.box[1]) + int(b.box[3]) // 2)
+        for b in buttons.filtered_results
+    ]
+    # 「确定」在出行方式文字的下一行（消耗与确定同一行），取下方最近的那个
+    below = [point for point in centers if point[1] > option_y]
+    candidates = below or centers
+    x, y = min(candidates, key=lambda point: abs(point[1] - option_y))
+
+    if not context.tasker.controller.post_click(x, y).wait().succeeded:
+        return False
+    time.sleep(1.5)
+    after = screencap(context)
+    if after is None:
+        return True
+    return not context.run_recognition("TravelDialog", after).hit
+
+
+# 旅行弹窗的处理结果
+TRAVEL_TRAVELED = "traveled"  # 选到了出行方式，真的传送了
+TRAVEL_CLOSED = "closed"  # 只把弹窗关掉了，没有传送
+TRAVEL_FAILED = "failed"  # 弹窗还在，兜底也没生效
+
+
+def resolve_travel_dialog(context: Context) -> str:
+    """处理旅行弹窗，返回 TRAVEL_TRAVELED / TRAVEL_CLOSED / TRAVEL_FAILED。
+
+    出行方式按「免费 → 花钱 → 步行」的顺序尝试：
+
+    1. 免费项（传送，0 银币、不消耗月份）
+    2. 花钱项（乘船/庄园传送）——能用交通工具，**省一个月游戏时间**，
+       所以排在步行之前
+    3. 步行/航海（消耗 1 个月，年度月份计数会和游戏内月份错开一步）
+
+    三者都不可用时，用小窗右上角的关闭按钮兜底，保证弹窗一定关得掉，
+    不再出现「卡在旅行弹窗里出不来」。注意「关掉了」不等于「传送了」：
+    调用方要靠这个区别判断目标城市到底到没到。
+    """
+    if _click_travel_option(context, "TravelDialog_FreeOption"):
+        logger.info("旅行弹窗：已选择免费出行方式「传送」")
+        return TRAVEL_TRAVELED
+
+    paid_img = screencap(context)
+    if paid_img is None or not context.run_recognition(
+        "TravelDialog_BoatDisabled", paid_img
+    ).hit:
+        if _click_travel_option(context, "TravelDialog_PaidOption"):
+            logger.info("旅行弹窗：已选择花钱出行方式（省一个月游戏时间）")
+            return TRAVEL_TRAVELED
+    else:
+        logger.info("付费出行方式不可用（无交通工具/已使用），改用步行")
+
+    if _click_travel_option(context, "TravelDialog_WalkOption"):
+        logger.info("旅行弹窗：已选择步行/航海（消耗 1 个月）")
+        return TRAVEL_TRAVELED
+
+    # 兜底：点小窗右上角的关闭按钮
+    if _task_succeeded(context.run_task("TravelDialog_CloseButton")):
+        time.sleep(0.5)
+        after = screencap(context)
+        if after is None or not context.run_recognition("TravelDialog", after).hit:
+            logger.info("旅行弹窗：已用小窗关闭按钮关闭（未传送）")
+            return TRAVEL_CLOSED
+    logger.warning("旅行弹窗无法处理（出行方式都不可用，关闭按钮也没生效）")
+    return TRAVEL_FAILED
+
+
 def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
     """有界进入主城任务板，并处理自由日/旅行等中间页。
 
@@ -480,9 +568,15 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
             state = "travel_dialog"
             if not accept_state(state):
                 return False
-            logger.info("进入任务板途中出现旅行弹窗，选择有界步行兜底")
-            if not _task_succeeded(context.run_task("TravelDialog_ChooseSlow")):
-                return False
+            logger.info("进入任务板途中出现旅行弹窗，优先选免费的出行方式")
+            travel_result = resolve_travel_dialog(context)
+            if travel_result == TRAVEL_FAILED:
+                logger.warning("旅行弹窗无法处理，留在当前城市继续")
+            elif travel_result == TRAVEL_CLOSED:
+                # 目标城市去不了（跨王国且没有可用出行方式）：关掉弹窗后
+                # 用当前城市的任务板继续，别让整轮年度推进停在这里。
+                logger.warning("目标城市无法前往，改用当前城市的任务板")
+                context.run_task("UI_TaskPannelPageOpen")
             time.sleep(0.5)
             continue
 
@@ -893,7 +987,7 @@ def _process_pre(context: Context) -> bool:
             "TravelDialog", detail_img
         ).hit:
             logger.warning("任务定位打开了旅行弹窗，当前任务不是就地战斗任务")
-            context.run_task("TravelDialog_Close")
+            resolve_travel_dialog(context)
             return False
         abandon = (
             context.run_recognition("TaskClaim", detail_img)
