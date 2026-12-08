@@ -1238,7 +1238,83 @@ TypeError: value must be a numpy.ndarray
 
 numpy 崩溃 **0** 次 ✓，整轮只有 3 条 ERROR（一场真实战败，流程自行继续）✓。
 
-### 十七、待办
+### 十七、旅行弹窗的正确处理方式（用户指正后修正）
+
+之前对旅行弹窗的判断有误：右上角那个大红叉属于后面那个面板，点它没有任何效果；
+**真正能关掉弹窗的是各出行方式小窗里的「确定」**（用户现场点开验证）。
+
+出行方式优先级（用户确认）：
+
+| 顺序 | 出行方式 | 成本 | 理由 |
+| --- | --- | --- | --- |
+| 1 | 传送 | 0 银币、不消耗月份 | 免费 |
+| 2 | 乘船 / 庄园传送 | 300~1000 银币 | **能用交通工具，省一个月游戏时间** → 排在步行前 |
+| 3 | 步行 / 航海 | 1 个月 | 会让年度月份计数和游戏内月份错开一步 |
+| 4 | 小窗右上角 ✕ | — | 兜底，保证弹窗一定关得掉 |
+
+实现上不再用写死坐标：先按出行方式的文字找到那一行，再点它下方最近的「确定」
+（`TravelDialog_FreeOption` / `TravelDialog_PaidOption` / `TravelDialog_WalkOption`
++ `TravelDialog_ConfirmButtons`）。原来 `TravelDialog_ChooseFast` 的 ROI
+`[200,700,250,110]` 连「乘船」两个字都框不到（实际在 x≈125-190）。
+
+另外区分「传送成功」与「只是关掉弹窗」：两者混为一谈时，流程以为已到达目标城市，
+城市搜索反复点同一个跨王国城市，弹窗反复出现直到月份超时。
+
+### 十八、旅行弹窗改动的实机验证
+
+12 个月年度任务在带旅行弹窗新逻辑的代码上完整跑完：
+
+```
+23:31:05  进度: 第 12/12 月 · 翠庭 · 战后处理
+23:31:14  年度任务处理完成
+```
+
+期间跨王国旅行弹窗出现过多次，处理路径符合预期：
+付费项不可用时跳过 → 步行不可用时用小窗关闭按钮关掉 → 只关掉不传送时
+**留在当前城市继续**（不再反复点跨王国城市，也不再整月失败）。
+
+### 十九、分支代码冗余清理（review commits）
+
+复查 `main...HEAD` 的 8 个提交，找可合并的重复实现。改动如下：
+
+**Bug（顺带修掉的，不是纯重构）**
+
+1. `child.py` 的 `if recognize(context, "CheckNameInvalid"):` 判断的是
+   `RecognitionDetail` 对象本身而不是 `.hit`——这个 dataclass 没有 `__bool__`，
+   永远为真，于是「识别名称无效」的弹窗**无条件被点掉**。改成 `.hit`。
+2. `recognize()` 的占位结果缺 `filtered_results` / `box` / `nodes` 字段，
+   调用方按真实 `RecognitionDetail` 读这些属性会 AttributeError。补齐字段。
+3. `recognize()` 当时只替换了 25 处内联写法里的 7 处，**剩下 18 处**仍把
+   可能为 `None` 的截图直接喂给 `run_recognition`——正是十六节那个 numpy
+   TypeError 崩溃的成因。现在全部走 `recognize()`。
+
+**冗余合并**
+
+| 重复项 | 处理 |
+| --- | --- |
+| `fight_utils._task_succeeded` 只是转发到 `utils.task.task_succeeded` | 删掉转发层，三处调用方直接 import |
+| `UI_TaskPannelPageClose` + 打开任务板的两行块出现 2 次 | 抽 `ensure_task_panel_open()` |
+| `state == "shop"` 与 `state == "backable"` 分支体完全相同 | 合成 `state in {"shop", "backable"}` |
+| `recognize(context, node, screencap(context))` 内联写法 18 处 | 全部改走 `recognize()` |
+| 5 处「deadline 循环 + 截屏 + 判条件」骨架 | 抽 `utils.screen.wait_until()`，供 fight_utils / marry 共用 |
+
+**刻意没合并的**
+
+- 海盗链的 `TravelDialog_ChooseFast/Slow` 与年度流程的
+  `resolve_travel_dialog()`：前者是固定航行确认按钮，pipeline 文档写明
+  「仅海盗链的固定航行使用」，布局不同，不能并成一条路径。
+- `Event_PirateRaid_TravelDialog`（瑞格群岛专用弹窗）单独处理：选项布局
+  和通用旅行弹窗不一样。
+
+**没动的**
+
+- `assets/interface.json` 的 agent 段仍是本地源码态（见第十九节待办）。
+
+验证：122 个单测全绿；`python check_resource.py assets/resource/base` 通过。
+测试替身有两处要跟着改：假截图必须是 uint8 numpy 数组（`utils.screen.screencap`
+会校验类型，`object()` 会被当成「截图失效」），假 context 要带 `tasker.stopping`。
+
+### 二十、待办
 
 - 战斗分类器把「我方单位的蓝色状态条」判成环境目标这条**没修**：
   `_find_status_bar_cells` 的实体长条判定（宽 + 特定高度区间）与

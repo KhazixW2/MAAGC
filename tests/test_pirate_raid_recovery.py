@@ -118,7 +118,7 @@ class PirateRaidRecoveryTests(unittest.TestCase):
                 return_value=True,
             ),
             patch(
-                "action.fight.pirate_raid_processor.fight_utils._task_succeeded",
+                "action.fight.pirate_raid_processor.task_succeeded",
                 return_value=True,
             ),
             patch.object(processor, "_recover_to_continent", return_value=True),
@@ -157,7 +157,7 @@ class PirateRaidRecoveryTests(unittest.TestCase):
                 side_effect=[battle_page, bigmap],
             ),
             patch(
-                "action.fight.fight_processor.fight_utils._task_succeeded",
+                "action.fight.fight_processor.task_succeeded",
                 return_value=True,
             ),
             patch("action.fight.fight_processor.time.sleep"),

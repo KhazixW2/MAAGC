@@ -3,10 +3,9 @@ from maa.agent.agent_server import AgentServer
 from maa.context import Context
 from maa.custom_action import CustomAction
 from utils import logger
-from utils.screen import recognize, screencap
+from utils.screen import recognize
 
 import re
-import time
 import json
 import os
 
@@ -357,10 +356,7 @@ class ChildRec(CustomAction):
         parent_type = "父亲" if is_father else "母亲"
 
         # 识别父母信息
-        reco_result = context.run_recognition(
-            title_task,
-            screencap(context),
-        )
+        reco_result = recognize(context, title_task)
 
         if not reco_result.hit:
             logger.error(f"识别{parent_type}信息失败")
@@ -552,10 +548,7 @@ class ChildRec(CustomAction):
         highest_title, count = self.compare_parent_titles(father_info, mother_info)
         logger.info(f"最高爵位是{highest_title}，最高爵位有{count}个")
         # 1.1 识别是第几个出生的孩子，只有前两个才有公爵，后面的都没有公爵了
-        child_index = context.run_recognition(
-            "PannelGetChildIndex",
-            screencap(context),
-        )
+        child_index = recognize(context, "PannelGetChildIndex")
         if not child_index.hit:
             logger.error("识别第几个出生的孩子失败")
             return CustomAction.RunResult(success=False)
@@ -604,7 +597,7 @@ class ChildRec(CustomAction):
         )
 
         # 8.识别是否无效
-        if recognize(context, "CheckNameInvalid"):
+        if recognize(context, "CheckNameInvalid").hit:
             context.run_task("CheckNameInvalid")
 
         return CustomAction.RunResult(success=True)

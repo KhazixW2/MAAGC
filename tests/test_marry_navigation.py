@@ -7,10 +7,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
 
 import action.zshg.marry as marry  # noqa: E402
+
+# 假的截图：识别只按节点名匹配，画面本身只要是合法的 uint8 数组即可
+_IMG = numpy.zeros((4, 4, 3), dtype=numpy.uint8)
 
 PIPELINE = json.loads(
     (ROOT / "assets" / "resource" / "base" / "pipeline" / "marry.json").read_text(
@@ -55,6 +60,8 @@ class FakeMarryContext:
         self.hall_reachable = hall_reachable
         self.scrolled = False
         self.tasks = []
+        # 有界轮询要看这个标志才能提前退出
+        self.tasker = SimpleNamespace(stopping=False)
 
     def _title_text(self):
         return [SCREEN_TITLES[self.screen]]
@@ -104,6 +111,8 @@ class MarryNavigationTest(unittest.TestCase):
         self.processor._reset_state()
         for patcher in (
             patch.object(marry, "screencap", lambda ctx: object()),
+            # 识别统一走 utils.screen.recognize，截图入口也在 utils.screen 里
+            patch("utils.screen.screencap", lambda ctx: _IMG),
             # 缩短等待预算，避免失败路径把单测拖成分钟级
             patch.multiple(
                 marry,

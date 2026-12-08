@@ -5,7 +5,7 @@ from maa.context import Context
 from maa.custom_action import CustomAction
 from maa.define import NeuralNetworkResult
 from utils import logger
-from utils.screen import screencap
+from utils.screen import recognize, screencap, wait_until
 from utils.task import task_succeeded
 
 import re
@@ -305,26 +305,18 @@ class MarryProcessor(CustomAction):
 
     # ==================== 界面导航 ====================
 
-    def _recognize(self, context: Context, node: str) -> bool:
-        """纯识别某个节点是否命中（不做点击）"""
-        img = screencap(context)
-        if img is None:
-            return False
-        result = context.run_recognition(node, img)
-        return bool(result is not None and result.hit)
-
     def _wait_for(self, context: Context, node: str, timeout: float) -> bool:
         """轮询等待某个页面出现。
 
         页面切换有加载时间（点底栏「城堡」后约 5 秒才渲染出城堡页），
         单帧识别会把「还在加载」误判成「不在该页面」，因此这里轮询等待。
         """
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if self._recognize(context, node):
-                return True
-            time.sleep(CASTLE_POLL_INTERVAL)
-        return False
+        return wait_until(
+            context,
+            lambda img: recognize(context, node, img).hit,
+            timeout,
+            CASTLE_POLL_INTERVAL,
+        )
 
     def _enter_marry_window(self, context: Context) -> bool:
         """有界地把界面推进到联姻界面。
@@ -336,21 +328,21 @@ class MarryProcessor(CustomAction):
         """
         deadline = time.monotonic() + CASTLE_NAV_TIMEOUT
         while time.monotonic() < deadline:
-            if self._recognize(context, "CastleMarryWindow"):
+            if recognize(context, "CastleMarryWindow").hit:
                 return True
-            if self._recognize(context, "CastleHallScreen"):
+            if recognize(context, "CastleHallScreen").hit:
                 # 城堡主厅 → 点「联姻」，等联姻界面出现
                 context.run_task("CastleMarryEntry")
                 self._wait_for(context, "CastleMarryWindow", CASTLE_SCREEN_WAIT)
                 continue
-            if self._recognize(context, "CastleListScreen"):
+            if recognize(context, "CastleListScreen").hit:
                 # 城堡列表 → 找到「城堡主厅」点进去，等主厅出现
                 self._enter_castle_hall(context)
                 continue
             # 其它状态（大概率是大地图）→ 点底栏「城堡」，等城堡列表出现
             context.run_task("CastleEntry")
             self._wait_for(context, "CastleListScreen", CASTLE_SCREEN_WAIT)
-        return self._recognize(context, "CastleMarryWindow")
+        return recognize(context, "CastleMarryWindow").hit
 
     def _enter_castle_hall(self, context: Context) -> None:
         """在城堡列表中下滑查找「城堡主厅」（有界），点进去并等主厅出现。"""
@@ -568,10 +560,7 @@ class MarryProcessor(CustomAction):
 
     def _check_and_filter_by_age(self, context: Context) -> bool:
         """检查年龄并过滤，大于等于45岁则跳过"""
-        RecoEmail = context.run_recognition(
-            "CastleMarry_AgeCheck",
-            screencap(context),
-        )
+        RecoEmail = recognize(context, "CastleMarry_AgeCheck")
         if RecoEmail.hit:
             age_text = RecoEmail.best_result.text
             logger.debug(f"识别到的年龄文本: {age_text}")
@@ -706,10 +695,7 @@ class MarryProcessor(CustomAction):
 
     def _recognize_matchmaker_speech(self, context: Context) -> str:
         """识别媒人说话内容"""
-        reco = context.run_recognition(
-            "CastleMarryMatchmakerSpeech",
-            screencap(context),
-        )
+        reco = recognize(context, "CastleMarryMatchmakerSpeech")
         return reco.best_result.text if reco.hit else ""
 
     def _save_face_screenshot(self, screenshot, race: str = None) -> str:
@@ -866,10 +852,7 @@ class MarryProcessor(CustomAction):
 
             context.run_task("CastleMarryJustThisButton")
 
-            reco_result = context.run_recognition(
-                "CastleMarryJustThisReadName",
-                screencap(context),
-            )
+            reco_result = recognize(context, "CastleMarryJustThisReadName")
 
             if not reco_result.hit:
                 logger.warning(f"识别姓名失败, 请检查是否显示了姓名")
@@ -1014,10 +997,7 @@ class WeddingProcessor(CustomAction):
         处理婚礼事件
         """
         # 1. 先检查是否在婚礼界面
-        if not context.run_recognition(
-            "Event_WeddingPage",
-            screencap(context),
-        ).hit:
+        if not recognize(context, "Event_WeddingPage").hit:
             logger.error("婚礼界面未进入,可能存在Bug")
             return CustomAction.RunResult(success=False)
 
@@ -1025,14 +1005,8 @@ class WeddingProcessor(CustomAction):
 
         # 2. 处理婚礼事件
         # 2.1 检测当前双方最高爵位
-        left_title = context.run_recognition(
-            "Event_WeddingTitleCheckLeft",
-            screencap(context),
-        )
-        right_title = context.run_recognition(
-            "Event_WeddingTitleCheckRight",
-            screencap(context),
-        )
+        left_title = recognize(context, "Event_WeddingTitleCheckLeft")
+        right_title = recognize(context, "Event_WeddingTitleCheckRight")
 
         # 提取左右两侧的爵位
         left_highest = self._extract_title_from_ocr(left_title)

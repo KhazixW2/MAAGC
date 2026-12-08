@@ -6,7 +6,7 @@ import time
 from typing import Any, Optional, Set
 
 from utils import logger, progress
-from utils.screen import recognize, screencap
+from utils.screen import recognize, screencap, wait_until
 from utils.task import task_succeeded
 from action.zshg.task_hud_recognizer import TaskHudRecognizer
 
@@ -243,7 +243,7 @@ def switch_map_layer(
 
     options = _map_layer_options(context)
     if not options:
-        if not _task_succeeded(context.run_task(MAP_LAYER_POPUP_OPEN_NODE)):
+        if not task_succeeded(context.run_task(MAP_LAYER_POPUP_OPEN_NODE)):
             logger.error("点击地图页签失败，无法打开图层弹窗")
             return False
         deadline = time.monotonic() + MAP_LAYER_POPUP_TIMEOUT
@@ -271,7 +271,7 @@ def switch_map_layer(
         MAP_LAYER_POPUP_OPTION_NODE,
         pipeline_override={MAP_LAYER_POPUP_OPTION_NODE: {"expected": [matched]}},
     )
-    if not _task_succeeded(result):
+    if not task_succeeded(result):
         logger.error(f"点击图层 {matched} 失败")
         return False
     return wait_for_map_layer(context, matched)
@@ -341,7 +341,7 @@ def dismiss_item_gain_banner(
         if not context.run_recognition(ITEM_GAIN_BANNER_NODE, img).hit:
             return True
         logger.debug(f"检测到「获得」奖励横幅，滑动关闭（第 {attempt + 1} 次）")
-        if not _task_succeeded(context.run_task(ITEM_GAIN_BANNER_DISMISS_NODE)):
+        if not task_succeeded(context.run_task(ITEM_GAIN_BANNER_DISMISS_NODE)):
             logger.warning("关闭「获得」奖励横幅的滑动未成功")
         time.sleep(0.3)
         img = None
@@ -420,6 +420,16 @@ def _dismiss_pending_event(context: Context, img: Any) -> Optional[str]:
     return event_name
 
 
+def ensure_task_panel_open(context: Context) -> None:
+    """确保主城任务板处于打开状态（没开就点开）。
+
+    ``UI_TaskPannelPageClose`` 命中说明任务板已经开着，此时不能重复点
+    「打开」，否则会把刚展开的任务板又关掉。
+    """
+    if not recognize(context, "UI_TaskPannelPageClose").hit:
+        context.run_task("UI_TaskPannelPageOpen")
+
+
 def ensure_task_accepted(context: Context) -> bool:
     """
     检测任务列表中是否已接取任务（通过快速定位图标判断）
@@ -433,11 +443,7 @@ def ensure_task_accepted(context: Context) -> bool:
     Returns:
         bool: True 表示已接取任务，False 表示未接取
     """
-    if not context.run_recognition(
-        "UI_TaskPannelPageClose",
-        screencap(context),
-    ).hit:
-        context.run_task("UI_TaskPannelPageOpen")
+    ensure_task_panel_open(context)
 
     if recognize(context, "TaskQuickLocation").hit:
         return True
@@ -523,7 +529,7 @@ def resolve_travel_dialog(context: Context) -> str:
         return TRAVEL_TRAVELED
 
     # 兜底：点小窗右上角的关闭按钮
-    if _task_succeeded(context.run_task("TravelDialog_CloseButton")):
+    if task_succeeded(context.run_task("TravelDialog_CloseButton")):
         time.sleep(0.5)
         after = screencap(context)
         if after is None or not context.run_recognition("TravelDialog", after).hit:
@@ -644,7 +650,7 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
             state = "enter_confirm"
             if not accept_state(state):
                 return False
-            if not _task_succeeded(context.run_task("EnterCity_Confirm")):
+            if not task_succeeded(context.run_task("EnterCity_Confirm")):
                 return False
             continue
 
@@ -652,7 +658,7 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
             state = "task_entry"
             if not accept_state(state):
                 return False
-            if not _task_succeeded(context.run_task("FindCityTask_OCR")):
+            if not task_succeeded(context.run_task("FindCityTask_OCR")):
                 return False
             continue
 
@@ -660,7 +666,7 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
             state = "switch_inner"
             if not accept_state(state):
                 return False
-            if not _task_succeeded(context.run_task("SwitchInnerCity")):
+            if not task_succeeded(context.run_task("SwitchInnerCity")):
                 return False
             continue
 
@@ -671,7 +677,7 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
             # 结算残留的「获得 xx」横幅会吞掉落在它上面的点击（场景不变），
             # 先把它关掉，再点城市。
             dismiss_item_gain_banner(context)
-            if not _task_succeeded(context.run_task("EnterCity")):
+            if not task_succeeded(context.run_task("EnterCity")):
                 return False
             # 城市图标可能正好压在地图右侧的宝箱/商城图标上，「点城市」会点歪，
             # 打开商城。商城保留全局底栏，后续识别全部落空，表现为
@@ -720,7 +726,7 @@ def abandon_noncombat_accepted_task(
 
     logger.debug("检测到已接取任务，进入主城任务板校验任务类型")
     if context.run_recognition("UI_TaskPannelPageClose", img).hit:
-        if not _task_succeeded(context.run_task("UI_TaskPannelPageClose")):
+        if not task_succeeded(context.run_task("UI_TaskPannelPageClose")):
             return False
 
     if not open_city_task_panel(context):
@@ -756,7 +762,7 @@ def abandon_noncombat_accepted_task(
             if confirm_img is None:
                 return False
             if context.run_recognition("PopUpWindowConfirm", confirm_img).hit:
-                if not _task_succeeded(context.run_task("PopUpWindowConfirm")):
+                if not task_succeeded(context.run_task("PopUpWindowConfirm")):
                     return False
                 time.sleep(0.5)
             else:
@@ -912,7 +918,7 @@ def _accept_new_task(context: Context) -> bool:
     # 年度层仍保留自己的两次月度上限，不会无界刷新。
     logger.warning("HUD扫完整个任务池仍无候选，尝试水晶刷新一次")
     refresh_result = context.run_task("FindCityTask_Refresh")
-    if not _task_succeeded(refresh_result):
+    if not task_succeeded(refresh_result):
         logger.error("任务池刷新节点执行失败")
         return False
     if scan_current_pool():
@@ -947,21 +953,14 @@ def _process_fight(context: Context) -> bool:
 
 
 def _process_pre(context: Context) -> bool:
-    if not context.run_recognition(
-        "UI_TaskPannelPageClose",
-        screencap(context),
-    ).hit:
-        context.run_task("UI_TaskPannelPageOpen")
+    ensure_task_panel_open(context)
 
     # 任务板会保留上一次的滚动位置，已接取任务的快速定位图标可能滚出视野。
     # 先有界地回到顶部再找图标，和 HUD 扫描任务池的做法保持一致。
     for _ in range(5):
         context.run_task("FindCityTask_SwipeUp")
 
-    recoDetail = context.run_recognition(
-        "TaskQuickLocation",
-        screencap(context),
-    )
+    recoDetail = recognize(context, "TaskQuickLocation")
     if not recoDetail or not recoDetail.hit:
         logger.error("任务面板中未识别到快速定位按钮")
         # 图标滚出视野或已接取任务不在当前城市：放弃它，
@@ -977,10 +976,10 @@ def _process_pre(context: Context) -> bool:
         return False
     time.sleep(0.5)
 
-    if not _task_succeeded(context.run_task("TaskDetailOpen")):
+    if not task_succeeded(context.run_task("TaskDetailOpen")):
         logger.error("打开任务详情失败")
         return False
-    if not _task_succeeded(context.run_task("TaskDetailFight")):
+    if not task_succeeded(context.run_task("TaskDetailFight")):
         logger.error("点击进入战斗失败")
         detail_img = screencap(context)
         if detail_img is not None and context.run_recognition(
@@ -996,7 +995,7 @@ def _process_pre(context: Context) -> bool:
         )
         if abandon and abandon.hit:
             logger.warning("任务详情没有进入战斗，放弃当前非战斗/异常任务")
-            if _task_succeeded(context.run_task("TaskClaim")):
+            if task_succeeded(context.run_task("TaskClaim")):
                 time.sleep(0.5)
                 confirm_img = screencap(context)
                 if (
@@ -1078,7 +1077,7 @@ def _process_fighting(context: Context) -> bool:
         logger.error("AutoFightProcessor 结束后识别到战斗失败结算页")
         BattleSessionRegistry.end(battle_session_key)
         return False
-    if not _task_succeeded(auto_result):
+    if not task_succeeded(auto_result):
         logger.error("AutoFightProcessor 执行失败，且未出现胜负结算页")
         return False
 
@@ -1091,17 +1090,16 @@ def _start_battle_and_wait_ready(context: Context, max_attempts: int = 3) -> str
     for attempt in range(max_attempts):
         node = "FightStart" if attempt == 0 else "FightStartFallback"
         result = context.run_task(node)
-        if not _task_succeeded(result):
+        if not task_succeeded(result):
             logger.warning(f"{node} 执行失败 ({attempt + 1}/{max_attempts})")
 
-        deadline = time.monotonic() + 4.0
-        while time.monotonic() < deadline:
-            if context.tasker.stopping:
-                return "stopped"
-            state = _detect_battle_state(context, screencap(context))
-            if state in {"ready", "victory", "fail"}:
-                return state
-            time.sleep(0.2)
+        state = _wait_for_battle_state(
+            context, {"ready", "victory", "fail"}, timeout=4.0
+        )
+        if state == "stopped":
+            return "stopped"
+        if state in {"ready", "victory", "fail"}:
+            return state
 
         logger.warning(
             f"开战点击后页面仍未进入战场 ({attempt + 1}/{max_attempts})"
@@ -1168,15 +1166,22 @@ def _detect_battle_state(context: Context, img: Any) -> str:
 def _wait_for_battle_state(
     context: Context, expected: Set[str], timeout: float
 ) -> str:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if context.tasker.stopping:
-            return "stopped"
-        state = _detect_battle_state(context, screencap(context))
-        if state in expected:
-            return state
-        time.sleep(0.2)
-    return "unknown"
+    """有界等待战场进入预期状态，返回识别到的状态名。
+
+    超时返回 ``"unknown"``，任务被中止返回 ``"stopped"``。
+    """
+    state = "unknown"
+
+    def reached(img: Any) -> bool:
+        nonlocal state
+        state = _detect_battle_state(context, img)
+        return state in expected
+
+    if wait_until(context, reached, timeout):
+        return state
+    # 任务被中止返回 stopped，否则超时返回 unknown（不是最后一次读到的状态：
+    # 那个状态可能正好是 expected 之外但「看起来还行」的值，比如 ready）。
+    return "stopped" if context.tasker.stopping else "unknown"
 
 
 def _wait_for_recognition(
@@ -1184,14 +1189,9 @@ def _wait_for_recognition(
 ) -> bool:
     """有界等待给定节点（单个或一组）被识别到。"""
     node_list = (nodes,) if isinstance(nodes, str) else nodes
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        img = screencap(context)
-        if img is not None and find_ready_node(context, node_list, img):
-            return True
-        time.sleep(0.2)
-    return False
+    return wait_until(
+        context,
+        lambda img: bool(find_ready_node(context, node_list, img)),
+        timeout,
+    )
 
-
-def _task_succeeded(result: Any) -> bool:
-    return task_succeeded(result)

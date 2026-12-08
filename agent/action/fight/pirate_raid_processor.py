@@ -17,6 +17,7 @@ from maa.custom_action import CustomAction
 
 from utils import logger
 from utils.screen import screencap
+from utils.task import task_succeeded
 
 import action.fight.fight_utils as fight_utils
 from action.fight.fight_utils import (
@@ -59,7 +60,12 @@ def _wait_for_dialog_closed(context: Context, timeout: float = 6.0) -> bool:
 
 
 def _handle_visible_travel_dialog(context: Context, img) -> bool:
-    """只处理当前截图已经确认存在的弹窗，并验证弹窗确实消失。"""
+    """只处理当前截图已经确认存在的弹窗，并验证弹窗确实消失。
+
+    海盗链用的是固定的航行确认按钮（``TravelDialog_ChooseFast/Slow``），
+    和年度流程里按「免费 → 花钱 → 步行」逐个尝试的通用旅行弹窗不是同一条路径，
+    两者布局不同，不能合并。
+    """
     if context.run_recognition("Event_PirateRaid_TravelDialog", img).hit:
         # 两行布局才有庄园传送；先识别选项再点击，不能把 task 的返回值
         # 误当成“庄园传送真实存在”。单行布局只能点击下方航海确认。
@@ -124,7 +130,7 @@ def _wait_for_layer_ready(
 def _tap(context: Context, node: str, label: str) -> bool:
     """点击节点并验证成功。"""
     result = context.run_task(node)
-    if not fight_utils._task_succeeded(result):
+    if not task_succeeded(result):
         logger.error(f"{label} 节点 {node} 点击失败")
         return False
     logger.info(f"{label} 节点 {node} 点击成功")
@@ -316,7 +322,7 @@ class PirateRaidProcessor(CustomAction):
         # 3. AutoFightProcessor 跑全场战斗，胜负检测由其内部完成。
         if not at_victory:
             result = context.run_task("AutoFight_Start")
-            if not fight_utils._task_succeeded(result):
+            if not task_succeeded(result):
                 logger.error("海盗事件：群岛层战斗未成功结束")
                 self._recover_to_continent(context)
                 return CustomAction.RunResult(success=False)

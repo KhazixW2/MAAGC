@@ -3,6 +3,7 @@ from maa.context import Context
 from maa.custom_action import CustomAction
 from utils import logger, progress
 from utils.screen import recognize, screencap
+from utils.task import task_succeeded
 import re
 import time
 from typing import Any, Optional
@@ -70,7 +71,7 @@ def _recover_yearly_to_bigmap(context: Context, max_steps: int = YEARLY_RECOVERY
                 f"({step + 1}/{max_steps})"
             )
             result = context.run_task("Event_PirateRaid_Dispatch")
-            if not fight_utils._task_succeeded(result):
+            if not task_succeeded(result):
                 # 单次海盗事件失败（战斗没打完/识别抖动）不该一票否决整轮年度推进。
                 # 恢复循环本身有 YEARLY_RECOVERY_STEPS 步上限，继续重试即可；
                 # 一直失败则由循环上限收口，不会无限重试。
@@ -91,7 +92,7 @@ def _recover_yearly_to_bigmap(context: Context, max_steps: int = YEARLY_RECOVERY
                 f"年度流程恢复状态: popup_tip ({step + 1}/{max_steps})"
             )
             result = context.run_task("PopUpWindowTip")
-            if not fight_utils._task_succeeded(result):
+            if not task_succeeded(result):
                 return False
             time.sleep(0.5)
             continue
@@ -136,36 +137,31 @@ def _recover_yearly_to_bigmap(context: Context, max_steps: int = YEARLY_RECOVERY
             # 这场战斗已经输了，不重开；但结算页挡着地图，先关掉它再继续年度流程，
             # 不然一场败仗会让整轮 60 个月的推进直接中断。
             logger.warning("恢复时识别到战斗失败结算页，关闭结算页继续年度流程")
-            if not fight_utils._task_succeeded(context.run_task("FightFail")):
+            if not task_succeeded(context.run_task("FightFail")):
                 # 「战斗失败」有两种插画：一种是木牌（点标题文字能关），
                 # 一种是燃烧的村庄（点标题文字无效，点屏幕中心才关）。
                 context.run_task("ClickCenter_500ms")
             time.sleep(0.5)
             continue
         if state == "travel_dialog":
-            # 优先选免费的出行方式（「传送」，0 银币）；付费项一律不点，
-            # 宁可留在当前城市也不替用户花钱。
+            # 出行方式按「免费 → 花钱 → 步行」尝试（花钱项能用交通工具，
+            # 省一个月游戏时间）。全都不行就只关掉弹窗，留在当前城市继续。
             if fight_utils.resolve_travel_dialog(context) == fight_utils.TRAVEL_FAILED:
                 logger.warning("旅行弹窗无法处理，留在当前城市继续")
-            time.sleep(0.5)
-            continue
-        if state == "shop":
-            # 商城页：走右上角返回箭头，退回大地图（商城里有付费档位，不能乱点）
-            result = context.run_task("BackButton_500ms")
-            if not fight_utils._task_succeeded(result):
-                return False
             time.sleep(0.5)
             continue
         if state == "panel":
             # 覆盖面板：点右上角红色叉号关掉它，回到大地图
             result = context.run_task("PanelCloseButton")
-            if not fight_utils._task_succeeded(result):
+            if not task_succeeded(result):
                 return False
             time.sleep(0.5)
             continue
-        if state == "backable":
+        if state in {"shop", "backable"}:
+            # 商城页和其它可返回的页面都走右上角返回箭头，退回大地图
+            #（商城里有付费档位，不能乱点，只能退出来）。
             result = context.run_task("BackButton_500ms")
-            if not fight_utils._task_succeeded(result):
+            if not task_succeeded(result):
                 return False
             time.sleep(0.5)
             continue
@@ -322,13 +318,8 @@ def _ensure_at_target_city(context: Context, target_city: str) -> tuple:
                 #   - 瓦斯塔亚：乘船 (无此交通工具, 灰) / 步行 (1月)
                 # 必须先验证弹窗真的消失，否则就是点了禁用按钮。
                 travel_img = screencap(context)
-                if not context.run_recognition(
-                    "TravelDialog", travel_img
-                ).hit:
-                    if context.run_recognition(
-                        "EnterCity_Confirm",
-                        screencap(context),
-                    ).hit:
+                if not recognize(context, "TravelDialog", travel_img).hit:
+                    if recognize(context, "EnterCity_Confirm").hit:
                         context.run_task("EnterCity_Confirm")
                     logger.debug("已到达目标城市")
                     return True, True
@@ -384,7 +375,7 @@ def detect_and_manage_event(
             event_remaining = context.run_recognition(
                 "Event_MercenaryBaby", remaining_img
             ).hit
-            if not fight_utils._task_succeeded(auto_result) or event_remaining:
+            if not task_succeeded(auto_result) or event_remaining:
                 logger.warning(
                     "自动起名未完成或出生页仍存在，回退到默认确认流程"
                 )
@@ -395,7 +386,7 @@ def detect_and_manage_event(
                     fallback_img = screencap(context)
                 if context.run_recognition("Event_MercenaryBaby", fallback_img).hit:
                     fallback_result = context.run_task("Event_MercenaryBaby")
-                    if not fight_utils._task_succeeded(fallback_result):
+                    if not task_succeeded(fallback_result):
                         logger.error("佣兵生娃默认确认流程执行失败")
         else:
             logger.info("佣兵生娃自动起名已关闭，保留游戏默认名字")
@@ -490,10 +481,7 @@ def handle_sailing_festival(context: Context) -> bool:
     context.run_task("Event_Launch")
     if recognize(context, "Event_LaunchEnter").hit:
         context.run_task("Event_LaunchEnter")
-    elif context.run_recognition(
-        "Event_LaunchLongDistance",
-        screencap(context),
-    ).hit:
+    elif recognize(context, "Event_LaunchLongDistance").hit:
         logger.info("启航节城市距离过远")
         return False
 
@@ -517,10 +505,7 @@ def handle_sailing_festival(context: Context) -> bool:
             time.sleep(0.5)
             context.run_task("Event_LaunchGoodsBuy")
 
-            if context.run_recognition(
-                "Event_LaunchGoodsBuyMax",
-                screencap(context),
-            ).hit:
+            if recognize(context, "Event_LaunchGoodsBuyMax").hit:
                 context.run_task("Event_LaunchGoodsBuyMax")
 
             context.run_task("Event_LaunchGoodsBuyConfirm")
@@ -573,7 +558,7 @@ def process_single_month(context: Context) -> bool:
     EnableGrothTrial = context.get_node_data("Flag_GrowthTrialMode").get("enabled")
     if EnableGrothTrial: 
         growth_result = context.run_task("GrowthTrial_Start")
-        if not fight_utils._task_succeeded(growth_result):
+        if not task_succeeded(growth_result):
             logger.error("成长试炼入口执行失败")
             return False
         if not fight_utils._process_fighting(context):
@@ -597,7 +582,7 @@ def process_single_month(context: Context) -> bool:
         if traveled:
             if not preprocess_events(context):
                 return False
-            if not fight_utils._task_succeeded(context.run_task("BackButton_500ms")):
+            if not task_succeeded(context.run_task("BackButton_500ms")):
                 return False
 
         month = check_current_month(context)
@@ -773,7 +758,7 @@ def _run_market_purchases(context: Context, items: list[tuple[str, int]]) -> Non
                 f"市场定时采购：第 {attempt}/{MARKET_ENTER_ATTEMPTS} 轮无法回到大地图"
             )
             continue
-        if fight_utils._task_succeeded(context.run_task("MarketEnter")):
+        if task_succeeded(context.run_task("MarketEnter")):
             entered = True
             break
         logger.warning(
@@ -877,7 +862,7 @@ def _run_market_purchases(context: Context, items: list[tuple[str, int]]) -> Non
             reached = " -> ".join(node_names) if node_names else "（一个节点都没命中）"
             if status is None:
                 logger.warning(f"市场定时采购：{item} 未返回任务详情，本次未买到")
-            elif fight_utils._task_succeeded(detail):
+            elif task_succeeded(detail):
                 if "MarketBread_MaxQty" in node_names:
                     amount = f"{qty} 个" if qty > 0 else "剩余全部"
                     logger.info(f"市场定时采购：{item} 已买下（{amount}），用时 {elapsed:.1f}s")
@@ -903,7 +888,7 @@ def _run_market_purchases(context: Context, items: list[tuple[str, int]]) -> Non
         # 不管中间成没成，最后都要把队伍带回大地图：
         # 否则下一个月度任务会从「货架」起步，第一步「点城堡」必然点空。
         leave_detail = context.run_task("MarketLeave")
-        if not fight_utils._task_succeeded(leave_detail):
+        if not task_succeeded(leave_detail):
             logger.warning("市场定时采购：离场失败，画面可能仍停在市场")
 
 

@@ -4,9 +4,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
 from action.fight import fight_utils  # noqa: E402
+
+
+_IMG = numpy.zeros((4, 4, 3), dtype=numpy.uint8)
 
 
 class _Job:
@@ -17,7 +22,9 @@ class _Job:
         return self
 
     def get(self):
-        return object()
+        # 截图必须是 uint8 的 numpy 数组：utils.screen.screencap 会校验类型，
+        # 假的 object() 会被当成「截图失效」而不是一次成功的截图。
+        return numpy.zeros((4, 4, 3), dtype=numpy.uint8)
 
 
 class _Controller:
@@ -57,7 +64,7 @@ class FightPreRecoveryTest(unittest.TestCase):
         context = _Context(hits={"UI_TaskPannelPageClose": True})
 
         with (
-            patch.object(fight_utils, "screencap", lambda ctx: object()),
+            patch("utils.screen.screencap", lambda ctx: _IMG),
             patch.object(fight_utils, "time", SimpleNamespace(sleep=lambda *_: None)),
             patch.object(fight_utils, "abandon_noncombat_accepted_task") as abandon,
         ):
@@ -77,7 +84,7 @@ class FightPreRecoveryTest(unittest.TestCase):
         )
 
         with (
-            patch.object(fight_utils, "screencap", lambda ctx: object()),
+            patch("utils.screen.screencap", lambda ctx: _IMG),
             patch.object(fight_utils, "time", SimpleNamespace(sleep=lambda *_: None)),
             patch.object(fight_utils, "abandon_noncombat_accepted_task") as abandon,
         ):
@@ -95,7 +102,7 @@ class FightPreRecoveryTest(unittest.TestCase):
         )
 
         with (
-            patch.object(fight_utils, "screencap", lambda ctx: object()),
+            patch("utils.screen.screencap", lambda ctx: _IMG),
             patch.object(fight_utils, "time", SimpleNamespace(sleep=lambda *_: None)),
             patch.object(fight_utils, "abandon_noncombat_accepted_task") as abandon,
         ):

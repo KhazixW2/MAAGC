@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from maa.context import Context
 from maa.custom_action import CustomAction
 from utils import logger
-from utils.screen import screencap
+from utils.screen import recognize, screencap
 import re
 import time
 import json
@@ -82,9 +82,7 @@ def extract_potential(context: Context) -> Potential:
         Potential 对象，包含六维属性
     """
     # 1. 初始化天赋面板锚点位置
-    RecoDetail = context.run_recognition(
-        "PanelPropertyInit", screencap(context)
-    )
+    RecoDetail = recognize(context, "PanelPropertyInit")
     if not RecoDetail.hit:
         logger.error("初始化天赋面板锚点位置失败")
         return Potential()
@@ -150,9 +148,7 @@ def extract_bloodlines(context: Context) -> Bloodline:
         Bloodline 对象，包含血统信息
     """
     # 1. 初始化血脉面板锚点位置
-    reco_blood = context.run_recognition(
-        "PanelBloodInit", screencap(context)
-    )
+    reco_blood = recognize(context, "PanelBloodInit")
     if not reco_blood.hit:
         logger.error("初始化血脉面板锚点位置失败")
         return Bloodline()
@@ -161,9 +157,7 @@ def extract_bloodlines(context: Context) -> Bloodline:
     blood_anchor_x, blood_anchor_y = blood_anchor_rect[0], blood_anchor_rect[1]
 
     # 2. 初始化特性面板锚点位置（用于计算血脉区域高度）
-    reco_feature = context.run_recognition(
-        "PanelFeatureInit", screencap(context)
-    )
+    reco_feature = recognize(context, "PanelFeatureInit")
     if not reco_feature.hit:
         logger.error("初始化特性面板锚点位置失败")
         return Bloodline()
@@ -243,9 +237,7 @@ def extract_features(context: Context, max_swipe_count: int = 5) -> list:
         Feature 对象列表
     """
     # 1. 初始化特性面板锚点位置
-    reco_feature = context.run_recognition(
-        "PanelFeatureInit", screencap(context)
-    )
+    reco_feature = recognize(context, "PanelFeatureInit")
     if not reco_feature.hit:
         logger.error("初始化特性面板锚点位置失败")
         return []

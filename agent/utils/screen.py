@@ -11,8 +11,9 @@
 控制器在切图/断连瞬间可能返回空字节，直接透传会让上层炸掉。
 """
 
+import time
 from types import SimpleNamespace
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import numpy
 
@@ -35,6 +36,23 @@ def screencap(context: Context) -> Optional[Any]:
     return None
 
 
+def _miss() -> Any:
+    """构造一个「未命中」的识别结果。
+
+    字段与 MaaFramework 的 ``RecognitionDetail`` 对齐，调用方可以像对待
+    真实结果一样读 ``.hit`` / ``.all_results`` / ``.filtered_results`` /
+    ``.best_result`` / ``.box``，不需要在每个调用点重新判空。
+    """
+    return SimpleNamespace(
+        hit=False,
+        all_results=[],
+        filtered_results=[],
+        best_result=None,
+        box=None,
+        nodes=[],
+    )
+
+
 def recognize(context: Context, node: str, img: Optional[Any] = None) -> Any:
     """识别一个节点；截图不可用时返回「未命中」，而不是抛异常。
 
@@ -42,12 +60,51 @@ def recognize(context: Context, node: str, img: Optional[Any] = None) -> Any:
     会在绑定层抛 TypeError；而异常发生在 ctypes 回调里会被静默吞掉
     （"Exception ignored on calling ctypes callback function"），
     调用方只看到一个没有原因的失败。这里统一挡一层。
+
+    Args:
+        context: MAA 上下文对象
+        node: pipeline 节点名
+        img: 已截好的画面；为 None 时现截一张
+
+    Returns:
+        识别结果；截图不可用时返回「未命中」的占位结果
     """
     if img is None:
         img = screencap(context)
     if img is None:
-        return SimpleNamespace(hit=False, all_results=[], best_result=None)
+        return _miss()
     reco = context.run_recognition(node, img)
     if reco is None:
-        return SimpleNamespace(hit=False, all_results=[], best_result=None)
+        return _miss()
     return reco
+
+
+def wait_until(
+    context: Context,
+    predicate: Callable[[Any], bool],
+    timeout: float,
+    interval: float = 0.2,
+) -> bool:
+    """有界轮询等待某个画面条件成立。
+
+    页面切换有加载时间（点底栏「城堡」后约 5 秒才渲染出城堡页），
+    单帧识别会把「还在加载」误判成「不在该页面」，因此这里轮询等待。
+
+    Args:
+        context: MAA 上下文对象
+        predicate: 收到一帧画面，判断条件是否成立的回调
+        timeout: 总时间预算（秒）
+        interval: 轮询间隔（秒）
+
+    Returns:
+        条件在预算内成立返回 True，超时返回 False
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if context.tasker.stopping:
+            return False
+        img = screencap(context)
+        if img is not None and predicate(img):
+            return True
+        time.sleep(interval)
+    return False
