@@ -6,7 +6,8 @@ import time
 from typing import Any, Optional, Set
 
 from utils import logger, progress
-from utils.screen import screencap
+from utils.screen import recognize, screencap
+from utils.task import task_succeeded
 from action.zshg.task_hud_recognizer import TaskHudRecognizer
 
 from .battle_map import BattleSessionRegistry, session_key
@@ -438,7 +439,7 @@ def ensure_task_accepted(context: Context) -> bool:
     ).hit:
         context.run_task("UI_TaskPannelPageOpen")
 
-    if context.run_recognition("TaskQuickLocation", screencap(context)).hit:
+    if recognize(context, "TaskQuickLocation").hit:
         return True
 
     return False
@@ -490,14 +491,6 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
             state = "free_day"
             if not accept_state(state):
                 return False
-            city = context.run_recognition("EnterCity", img)
-            if not city.hit or city.best_result is None:
-                logger.error("自由日城市列表中没有识别到目标城市")
-                return False
-            _, city_y, _, city_height = (
-                int(value) for value in city.best_result.box
-            )
-            city_center_y = city_y + city_height // 2
             candidates = (
                 go_button.filtered_results
                 if go_button.filtered_results
@@ -506,28 +499,46 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
             candidates = [item for item in candidates if item is not None]
             if not candidates:
                 return False
-            button = min(
-                candidates,
-                key=lambda item: abs(
-                    int(item.box[1]) + int(item.box[3]) // 2 - city_center_y
-                ),
-            )
-            button_x, button_y, button_width, button_height = (
-                int(value) for value in button.box
-            )
-            button_center_y = button_y + button_height // 2
-            if abs(button_center_y - city_center_y) > 70:
-                logger.error("自由日目标城市同一行没有可信的前去按钮")
-                return False
-            button_x += button_width // 2
-            button_y = button_center_y
+            city = context.run_recognition("EnterCity", img)
+            if city.hit and city.best_result is not None:
+                _, city_y, _, city_height = (
+                    int(value) for value in city.best_result.box
+                )
+                city_center_y = city_y + city_height // 2
+                button = min(
+                    candidates,
+                    key=lambda item: abs(
+                        int(item.box[1]) + int(item.box[3]) // 2 - city_center_y
+                    ),
+                )
+                button_x, button_y, button_width, button_height = (
+                    int(value) for value in button.box
+                )
+                button_center_y = button_y + button_height // 2
+                if abs(button_center_y - city_center_y) > 70:
+                    logger.error("自由日目标城市同一行没有可信的前去按钮")
+                    return False
+                button_x += button_width // 2
+                button_y = button_center_y
+                target_desc = "目标城市"
+            else:
+                # 目标城市不在这张自由日城市列表里（列表是活动指定的几个城市）。
+                # 这里不去点列表里别的城市：跨王国的「前往」会弹出旅行提示，
+                # 而旅行提示的步行/乘船按钮是按具体王国布局硬编码的，
+                # 遇到不可用的选项会卡死在弹窗上。关掉面板、留在当前城市继续更稳。
+                logger.warning(
+                    "自由日城市列表中没有目标城市，关闭面板在当前城市继续"
+                )
+                context.run_task("FreeDayClose")
+                time.sleep(0.5)
+                continue
             clicked = (
                 context.tasker.controller.post_click(button_x, button_y)
                 .wait()
                 .succeeded
             )
             logger.info(
-                "自由日按同行按钮进入目标城市: "
+                f"自由日按同行按钮进入{target_desc}: "
                 f"({button_x}, {button_y}), succeeded={clicked}"
             )
             if not clicked:
@@ -568,6 +579,21 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
             dismiss_item_gain_banner(context)
             if not _task_succeeded(context.run_task("EnterCity")):
                 return False
+            # 城市图标可能正好压在地图右侧的宝箱/商城图标上，「点城市」会点歪，
+            # 打开商城。商城保留全局底栏，后续识别全部落空，表现为
+            # 「进入任务板遇到未知画面」。这里关掉商城、把地图横向挪一点再试。
+            after_img = screencap(context)
+            if after_img is not None and context.run_recognition(
+                "ShopScreen", after_img
+            ).hit:
+                logger.warning(
+                    "进入城市时误开商城（城市图标与地图图标重叠），"
+                    "关闭商城并挪动地图后重试"
+                )
+                context.run_task("BackButton_500ms")
+                time.sleep(0.5)
+                context.run_task("Map_MoveMainCityLeft")
+                time.sleep(0.5)
             continue
 
         logger.error(
@@ -579,16 +605,23 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
     return False
 
 
-def abandon_noncombat_accepted_task(context: Context, max_swipes: int = 5) -> bool:
+def abandon_noncombat_accepted_task(
+    context: Context, max_swipes: int = 5, force: bool = False
+) -> bool:
     """在当前主城任务板中放弃已接取的采购/配送任务。
 
     仅点击同时满足以下条件的任务：描述命中明确的非战斗关键词，且按钮
     OCR 为“放弃”。可领取的同类任务按钮是“接受”，不会被误点。
+
+    ``force=True`` 时跳过关键词过滤，放弃任务板上第一个按钮为“放弃”的
+    已接取任务。用于「任务定位不到标记」这类无法用关键词判定的场景：
+    已接取的任务可能来自别的城市/区域，快速定位点不到它的地图标记，
+    硬点固定坐标只会点到空处，放弃后重新接一个当前城市能打的任务才走得通。
     """
     img = screencap(context)
     if img is None:
         return False
-    if not context.run_recognition("TaskQuickLocation", img).hit:
+    if not force and not context.run_recognition("TaskQuickLocation", img).hit:
         return True
 
     logger.debug("检测到已接取任务，进入主城任务板校验任务类型")
@@ -608,14 +641,16 @@ def abandon_noncombat_accepted_task(context: Context, max_swipes: int = 5) -> bo
         tasks = recognizer.recognize_tasks(context, board_img)
         for task in tasks:
             keyword = recognizer.non_combat_keyword(task)
-            if keyword is None or "放弃" not in task.action_text:
+            if not force and keyword is None:
+                continue
+            if "放弃" not in task.action_text:
                 continue
             if task.accept_button_box is None:
                 continue
 
             logger.warning(
                 f"放弃已接取非战斗任务: {task.task_name} | "
-                f"{task.task_type} | 关键词={keyword}"
+                f"{task.task_type} | 关键词={keyword or '强制放弃'}"
             )
             box = task.accept_button_box
             x, y = box[0] + box[2] // 2, box[1] + box[3] // 2
@@ -824,12 +859,20 @@ def _process_pre(context: Context) -> bool:
     ).hit:
         context.run_task("UI_TaskPannelPageOpen")
 
+    # 任务板会保留上一次的滚动位置，已接取任务的快速定位图标可能滚出视野。
+    # 先有界地回到顶部再找图标，和 HUD 扫描任务池的做法保持一致。
+    for _ in range(5):
+        context.run_task("FindCityTask_SwipeUp")
+
     recoDetail = context.run_recognition(
         "TaskQuickLocation",
         screencap(context),
     )
     if not recoDetail or not recoDetail.hit:
         logger.error("任务面板中未识别到快速定位按钮")
+        # 图标滚出视野或已接取任务不在当前城市：放弃它，
+        # 让下一轮接取一个当前城市能定位、能打得起来的任务。
+        abandon_noncombat_accepted_task(context, force=True)
         return False
 
     rect = recoDetail.best_result.box
@@ -870,6 +913,12 @@ def _process_pre(context: Context) -> bool:
                 ):
                     context.run_task("PopUpWindowConfirm")
                 time.sleep(0.5)
+            return False
+        # 任务详情根本没打开：已接取任务多半定位不到地图标记（任务在别的城市/
+        # 区域，或地图不在该任务所在的位置），硬点固定坐标只会点到空处。
+        # 放弃后由下一轮重新接一个当前城市能打的任务。
+        logger.warning("任务详情未打开，放弃已接取任务以便重新接取")
+        abandon_noncombat_accepted_task(context, force=True)
         return False
     return True
 
@@ -1051,5 +1100,4 @@ def _wait_for_recognition(
 
 
 def _task_succeeded(result: Any) -> bool:
-    status = getattr(result, "status", None)
-    return bool(status is not None and getattr(status, "succeeded", False))
+    return task_succeeded(result)

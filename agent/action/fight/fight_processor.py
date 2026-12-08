@@ -2,7 +2,7 @@ from maa.agent.agent_server import AgentServer
 from maa.context import Context
 from maa.custom_action import CustomAction
 from utils import logger, progress
-from utils.screen import screencap
+from utils.screen import recognize, screencap
 import re
 import time
 from typing import Any, Optional
@@ -30,6 +30,13 @@ def _recovery_state(context: Context, img: Any = None) -> str:
     # 必须先处理弹窗，否则后续所有城市滑动都会落在遮罩上。
     if context.run_recognition("TravelDialog", img).hit:
         return "travel_dialog"
+    # 商城页保留全局底栏，UI_MainWindows（底栏右下的佣兵团图标）会误命中，
+    # 必须在大地图判据之前分流，否则会以为自己在地图上，永远退不出商城。
+    if context.run_recognition("ShopScreen", img).hit:
+        return "shop"
+    # 其它覆盖面板（消息/创元节…）靠右上角红色叉号识别
+    if context.run_recognition("PanelCloseButton", img).hit:
+        return "panel"
     if fight_utils._at_bigmap(context, img):
         return "bigmap"
     battle_state = fight_utils._detect_battle_state(context, img)
@@ -64,8 +71,14 @@ def _recover_yearly_to_bigmap(context: Context, max_steps: int = YEARLY_RECOVERY
             )
             result = context.run_task("Event_PirateRaid_Dispatch")
             if not fight_utils._task_succeeded(result):
-                logger.error("年度流程恢复海盗事件失败")
-                return False
+                # 单次海盗事件失败（战斗没打完/识别抖动）不该一票否决整轮年度推进。
+                # 恢复循环本身有 YEARLY_RECOVERY_STEPS 步上限，继续重试即可；
+                # 一直失败则由循环上限收口，不会无限重试。
+                logger.warning(
+                    f"年度流程恢复海盗事件失败，重试 ({step + 1}/{max_steps})"
+                )
+                time.sleep(0.5)
+                continue
             time.sleep(0.5)
             continue
 
@@ -109,19 +122,52 @@ def _recover_yearly_to_bigmap(context: Context, max_steps: int = YEARLY_RECOVERY
             else:
                 battle_ok = fight_utils._process_fighting(context)
             if not battle_ok:
-                return False
+                # 战斗没打完（识别抖动、回合内状态异常）不该一票否决整轮年度推进。
+                # 恢复循环有 YEARLY_RECOVERY_STEPS 步上限，继续重试即可。
+                logger.warning(
+                    f"年度流程恢复战斗失败，重试 ({step + 1}/{max_steps})"
+                )
+                time.sleep(0.5)
+                continue
             if not fight_utils._process_post(context):
                 return False
             continue
         if state == "battle_fail":
-            logger.error("恢复时识别到战斗失败结算页，不自动重开战斗")
-            return False
+            # 这场战斗已经输了，不重开；但结算页挡着地图，先关掉它再继续年度流程，
+            # 不然一场败仗会让整轮 60 个月的推进直接中断。
+            logger.warning("恢复时识别到战斗失败结算页，关闭结算页继续年度流程")
+            if not fight_utils._task_succeeded(context.run_task("FightFail")):
+                # 「战斗失败」有两种插画：一种是木牌（点标题文字能关），
+                # 一种是燃烧的村庄（点标题文字无效，点屏幕中心才关）。
+                context.run_task("ClickCenter_500ms")
+            time.sleep(0.5)
+            continue
         if state == "travel_dialog":
             # 只走已知的步行兜底，避免在交通资源状态不明时重复购买/消耗。
             result = context.run_task("TravelDialog_ChooseSlow")
             if not fight_utils._task_succeeded(result):
                 return False
             time.sleep(1.0)
+            # 有些王国的步行确认按钮是灰的（不可用），点完弹窗不会消失。
+            # 这时关掉弹窗、在当前城市继续，不该让整轮年度推进停掉。
+            if recognize(context, "TravelDialog").hit:
+                logger.warning("旅行弹窗的步行不可用，关闭弹窗在当前城市继续")
+                context.run_task("TravelDialog_Close")
+                time.sleep(0.5)
+            continue
+        if state == "shop":
+            # 商城页：走右上角返回箭头，退回大地图（商城里有付费档位，不能乱点）
+            result = context.run_task("BackButton_500ms")
+            if not fight_utils._task_succeeded(result):
+                return False
+            time.sleep(0.5)
+            continue
+        if state == "panel":
+            # 覆盖面板：点右上角红色叉号关掉它，回到大地图
+            result = context.run_task("PanelCloseButton")
+            if not fight_utils._task_succeeded(result):
+                return False
+            time.sleep(0.5)
             continue
         if state == "backable":
             result = context.run_task("BackButton_500ms")
@@ -220,6 +266,8 @@ def _ensure_at_target_city(context: Context, target_city: str) -> tuple:
 
     def target_city_visible() -> bool:
         current_img = screencap(context)
+        if current_img is None:
+            return False
         return context.run_recognition("EnterCity", current_img).hit
 
     if target_city_visible():
@@ -247,12 +295,33 @@ def _ensure_at_target_city(context: Context, target_city: str) -> tuple:
         context.run_task("Map_MoveMainCityRight")
 
         current_img = screencap(context)
+        if current_img is None:
+            # 截图失败（控制器切图瞬间偶发返回空字节）：本轮不算命中，继续滑
+            continue
         reco_detail = context.run_recognition("EnterCity", current_img)
         if reco_detail.hit and reco_detail.best_result:
             current_city = reco_detail.best_result.text
             logger.debug(f"滑动后当前城市: {current_city}")
             if current_city == target_city:
                 context.run_task("EnterCity")
+                # 城市图标和地图右侧的宝箱/商城图标可能重叠，「城市名往上 50px」
+                # 的固定偏移会点到那个图标上，打开商城而不是进城。
+                # 点完先确认没有进入覆盖面板，是就关掉它并继续滑动找下一个位置，
+                # 不能把「点歪了」当成「已到达目标城市」。
+                after_click = screencap(context)
+                if (
+                    after_click is not None
+                    and context.run_recognition(
+                        "ShopScreen", after_click
+                    ).hit
+                ):
+                    logger.warning(
+                        "点击目标城市后打开了商城（可能点到重叠的地图图标），"
+                        "退回大地图后继续寻找"
+                    )
+                    context.run_task("BackButton_500ms")
+                    time.sleep(0.5)
+                    continue
                 # 跨王国城市会触发「前往[王国]」传送弹窗。三种已知格式：
                 #   - 赫雷斯特：庄园传送 (1000银) / 航海 (1月)
                 #   - 佩里亚诺：乘船 (200银, 本月已用变灰) / 步行 (1月)
@@ -300,10 +369,16 @@ def _ensure_at_target_city(context: Context, target_city: str) -> tuple:
                 if context.run_recognition(
                     "TravelDialog", post_slow_img
                 ).hit:
-                    logger.error(
-                        f"步行/航海仍未关闭弹窗，无法进入 {target_city}"
+                    # 有些王国的步行确认按钮是灰的（不可用），点完弹窗不会消失。
+                    # 目标城市不可达就不可达：关掉弹窗，在当前城市继续推进，
+                    # 不该因为一次传送失败把整轮年度推进判死。
+                    logger.warning(
+                        f"步行/航海不可用，目标城市 {target_city} 不可达，"
+                        "关闭弹窗在当前城市继续"
                     )
-                    return False, False
+                    context.run_task("TravelDialog_Close")
+                    time.sleep(0.5)
+                    return True, False
                 logger.info("步行/航海确认成功，弹窗已关闭")
                 return True, True
 
@@ -439,12 +514,12 @@ def handle_sailing_festival(context: Context) -> bool:
         logger.warning(f"当前月份不是3月，而是{current_month}月，跳过启航节")
         return True
 
-    if not context.run_recognition("Event_Launch", screencap(context)).hit:
+    if not recognize(context, "Event_Launch").hit:
         logger.info("启航节已过")
         return True
 
     context.run_task("Event_Launch")
-    if context.run_recognition("Event_LaunchEnter", screencap(context)).hit:
+    if recognize(context, "Event_LaunchEnter").hit:
         context.run_task("Event_LaunchEnter")
     elif context.run_recognition(
         "Event_LaunchLongDistance",
@@ -453,13 +528,13 @@ def handle_sailing_festival(context: Context) -> bool:
         logger.info("启航节城市距离过远")
         return False
 
-    if context.run_recognition("Event_LaunchPage", screencap(context)).hit:
+    if recognize(context, "Event_LaunchPage").hit:
         context.run_task("Event_LaunchPage")
     else:
         logger.error("无法进入启航节页面")
         return False
 
-    recoDetail = context.run_recognition("Event_LaunchGoods", screencap(context))
+    recoDetail = recognize(context, "Event_LaunchGoods")
 
     if recoDetail.hit:
         logger.debug(f"检测到{len(recoDetail.filtered_results)}件商品")

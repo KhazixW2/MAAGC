@@ -4,6 +4,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
 from action.fight.fight_utils import open_city_task_panel
@@ -28,7 +30,9 @@ class FakeController:
         self.clicks = []
 
     def post_screencap(self):
-        return AsyncValue(object())
+        # 截图必须是 uint8 的 numpy 数组：utils.screen.screencap 会校验类型，
+        # 非数组（None/空字节）会被当成截图失败处理。
+        return AsyncValue(numpy.zeros((4, 4, 3), dtype=numpy.uint8))
 
     def post_click(self, x, y):
         self.clicks.append((x, y))

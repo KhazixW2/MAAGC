@@ -251,6 +251,39 @@
     "post_delay": 800,
     "timeout": 2000
   },
+  "ShopScreen": {
+    "attach": {
+      "description": "商城页（标题栏「商城」）。商城保留全局底栏，会让 UI_MainWindows 误判成大地图"
+    },
+    "recognition": "OCR",
+    "expected": [
+      "商城"
+    ],
+    "roi": [
+      250,
+      0,
+      220,
+      60
+    ],
+    "timeout": 2000
+  },
+  "PanelCloseButton": {
+    "attach": {
+      "description": "覆盖面板右上角的红色叉号（商城/消息/创元节/旅行弹窗等）。这些面板保留全局底栏，会让 UI_MainWindows 误判成大地图，必须先识别出来关掉"
+    },
+    "recognition": "TemplateMatch",
+    "template": "close.png",
+    "roi": [
+      600,
+      140,
+      120,
+      320
+    ],
+    "threshold": 0.6,
+    "action": "Click",
+    "post_delay": 1000,
+    "timeout": 2000
+  },
   "UI_TaskPannelPageOpen": {
     "recognition": "TemplateMatch",
     "template": "UI/TaskPannelPageOpen.png",

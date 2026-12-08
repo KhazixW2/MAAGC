@@ -3,7 +3,7 @@ from maa.agent.agent_server import AgentServer
 from maa.context import Context
 from maa.custom_action import CustomAction
 from utils import logger
-from utils.screen import screencap
+from utils.screen import recognize, screencap
 
 import re
 import time
@@ -604,7 +604,7 @@ class ChildRec(CustomAction):
         )
 
         # 8.识别是否无效
-        if context.run_recognition("CheckNameInvalid",screencap(context)):
+        if recognize(context, "CheckNameInvalid"):
             context.run_task("CheckNameInvalid")
 
         return CustomAction.RunResult(success=True)

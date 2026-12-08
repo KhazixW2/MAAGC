@@ -60,24 +60,16 @@
         "timeout": 2000
     },
     "TravelDialog_ChooseFast": {
+        "doc": "选择旅行弹窗下排的付费选项（乘船/庄园传送）。选项文字的横向位置随王国布局变化，改为直接识别下排右侧的确定按钮",
         "recognition": "OCR",
         "expected": [
-            "庄园传送",
-            "乘船"
+            "确定"
         ],
         "roi": [
-            200,
+            430,
             700,
-            250,
-            110
-        ],
-        "order_by": "Vertical",
-        "target": true,
-        "target_offset": [
-            260,
-            30,
-            0,
-            0
+            200,
+            130
         ],
         "action": "Click",
         "post_delay": 2500,
@@ -115,13 +107,29 @@
         "post_delay": 2500,
         "timeout": 2000
     },
+    "FreeDayClose": {
+        "doc": "关闭自由日/创元节城市选择面板（面板右上角红色叉号）",
+        "recognition": "TemplateMatch",
+        "template": "close.png",
+        "roi": [
+            610,
+            330,
+            100,
+            160
+        ],
+        "action": "Click",
+        "post_delay": 1000,
+        "timeout": 2000
+    },
     "TravelDialog_Close": {
-        "recognition": "DirectHit",
-        "target": [
-            660,
-            235,
-            45,
-            50
+        "doc": "关闭旅行弹窗。弹窗高度随选项数量变化，关闭按钮位置不固定，改用红色叉号模板匹配",
+        "recognition": "TemplateMatch",
+        "template": "close.png",
+        "roi": [
+            610,
+            180,
+            100,
+            300
         ],
         "action": "Click",
         "post_delay": 1000,
@@ -723,40 +731,6 @@
             125,
             52
         ],
-        "timeout": 2000
-    },
-    "CastleSwipeDown": {
-        "action": "Swipe",
-        "begin": [
-            377,
-            800,
-            1,
-            1
-        ],
-        "end": [
-            381,
-            650,
-            1,
-            1
-        ],
-        "post_delay": 1000,
-        "timeout": 2000
-    },
-    "CastleSwipeUp": {
-        "action": "Swipe",
-        "begin": [
-            381,
-            650,
-            1,
-            1
-        ],
-        "end": [
-            377,
-            800,
-            1,
-            1
-        ],
-        "post_delay": 1000,
         "timeout": 2000
     },
     "CastleManage": {
