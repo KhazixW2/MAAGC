@@ -539,7 +539,7 @@
         "timeout": 2000,
         "next": [
             "Event_MercenarieRetire_Finish",
-            "[JumpBack]ClickCenter_500ms"
+            "Event_MercenarieRetire_Finish_Confirm"
         ]
     },
     "Event_MercenarieRetire_Finish": {
