@@ -503,6 +503,34 @@
         "post_delay": 500,
         "timeout": 2000
     },
+    "Event_MercenarieRetirePanel": {
+        "doc": "佣兵退休面板（标题「退休」+ 发放退休金 + 确定）。确定按钮在面板底部，和上一层的提示框不是同一个位置",
+        "recognition": "OCR",
+        "expected": [
+            "退休",
+            "发放退休金"
+        ],
+        "roi": [
+            80,
+            550,
+            560,
+            130
+        ],
+        "timeout": 2000
+    },
+    "Event_MercenarieRetirePanelConfirm": {
+        "recognition": "OCR",
+        "expected": "确定",
+        "roi": [
+            250,
+            900,
+            220,
+            120
+        ],
+        "action": "Click",
+        "post_delay": 500,
+        "timeout": 2000
+    },
     "Event_MercenarieRetire": {
         "recognition": "OCR",
         "expected": [

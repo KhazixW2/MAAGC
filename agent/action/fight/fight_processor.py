@@ -31,6 +31,9 @@ def _recovery_state(context: Context, img: Any = None) -> str:
     # 必须先处理弹窗，否则后续所有城市滑动都会落在遮罩上。
     if fight_utils.travel_dialog_open(context, img):
         return "travel_dialog"
+    # 佣兵退休面板（发放退休金 + 确定）也没有红色叉号，识别不到就会当成未知画面。
+    if context.run_recognition("Event_MercenarieRetirePanel", img).hit:
+        return "retire_panel"
     # 丰收节收获会弹出城堡的「粮食转换」面板，它没有红色叉号、
     # 也不属于商城，恢复流程必须认识它，否则会当成未知画面直接停摆。
     if context.run_recognition("Event_HarvestFestivalFoodConvert", img).hit:
@@ -158,6 +161,14 @@ def _recover_yearly_to_bigmap(context: Context, max_steps: int = YEARLY_RECOVERY
             # 覆盖面板：点右上角红色叉号关掉它，回到大地图
             result = context.run_task("PanelCloseButton")
             if not task_succeeded(result):
+                return False
+            time.sleep(0.5)
+            continue
+        if state == "retire_panel":
+            # 佣兵退休面板：点确定发完退休金关掉它
+            result = context.run_task("Event_MercenarieRetirePanelConfirm")
+            if not fight_utils.task_succeeded(result):
+                logger.error("关闭佣兵退休面板失败")
                 return False
             time.sleep(0.5)
             continue
