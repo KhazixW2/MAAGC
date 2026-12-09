@@ -572,10 +572,22 @@ class AutoFightProcessor(CustomAction):
             if pursuit_direction is None and not environment_mode:
                 logger.warning("当前稳定画面未发现我方单位，停止主动战斗")
                 return _ActiveRoundResult(ActiveRoundStatus.FAILED)
+            # 我方单位都落在屏幕边缘（点不到）时，每回合都只能这样跳过，
+            # 而这条路径原本没有任何上限——实测能一直刷到动作上限：
+            # 一场战斗刷到 170+ 回合、耗掉几小时，上层还拿不到战败结论。
+            # 这里复用无进展计数兜底：连续多轮都点不到我方单位就判负，
+            # 让上层按战败处理并继续推进。
+            no_progress = self.session.record_no_progress()
             logger.warning(
                 "当前画面无我方但已有追击方向 "
-                f"{pursuit_direction}，本回合跳过行动"
+                f"{pursuit_direction}，本回合跳过行动 "
+                f"({no_progress}/{self.MAX_NO_PROGRESS_CYCLES})"
             )
+            if no_progress >= self.MAX_NO_PROGRESS_CYCLES:
+                logger.error(
+                    "连续多轮点不到我方单位（都落在屏幕边缘），停止主动战斗"
+                )
+                return _ActiveRoundResult(ActiveRoundStatus.FAILED)
         if (
             not round_grid.enemy_units
             and pursuit_direction is None

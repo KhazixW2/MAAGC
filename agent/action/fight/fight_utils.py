@@ -79,40 +79,52 @@ class YearlyProgress:
 yearly_progress = YearlyProgress()
 
 
-def Map_CheckCurrentMonth(context: Context) -> int:
+def Map_CheckCurrentMonth(
+    context: Context, retries: int = 4, interval: float = 0.5
+) -> int:
     """
     将月份字符串转换为整数表示
 
     Args:
-        month (str): 月份字符串，例如 "1月"、"2月" 等
+        context: MAA 上下文对象
+        retries: 读不到月份时的重试次数（页面切换后日历需要渲染时间）
+        interval: 重试间隔（秒）
 
     Returns:
-        int: 月份的整数表示，范围为 1 到 12
+        int: 月份的整数表示，范围为 1 到 12；读不到返回 -1
     """
 
-    screenshot = screencap(context)
-    candidates = []
-    for i in range(1, 13):
-        reco_detail = context.run_recognition(
-            "Map_GetMonth",
-            screenshot,
-            pipeline_override={
-                "Map_GetMonth": {
-                    "template": f"UI/month/{i}.png",
-                    # 当前月份会沿钟盘旋转，因此必须覆盖整圈；下面会比较
-                    # 全部命中的得分，避免按月份顺序误取静态刻度“6”。
-                    "roi": [58, 2, 610, 221],
-                }
-            },
-        )
-        if not reco_detail.hit or reco_detail.best_result is None:
-            continue
-        score = float(getattr(reco_detail.best_result, "score", 0.0))
-        candidates.append((score, i))
-    if candidates:
-        score, month = max(candidates)
-        logger.debug(f"当前游戏月份为：{month}月 (模板得分={score:.3f})")
-        return month
+    # 页面刚切回来时（关掉结算页、关掉弹窗后）日历还没渲染出来，
+    # 单帧识别会误判成「读不到月份」，年度流程因此直接停止。
+    # 这里做有界重试：读不到就等一下再看，最多重试 retries 次。
+    for attempt in range(retries):
+        screenshot = screencap(context)
+        candidates = []
+        if screenshot is not None:
+            for i in range(1, 13):
+                reco_detail = context.run_recognition(
+                    "Map_GetMonth",
+                    screenshot,
+                    pipeline_override={
+                        "Map_GetMonth": {
+                            "template": f"UI/month/{i}.png",
+                            # 当前月份会沿钟盘旋转，因此必须覆盖整圈；下面会比较
+                            # 全部命中的得分，避免按月份顺序误取静态刻度“6”。
+                            "roi": [58, 2, 610, 221],
+                        }
+                    },
+                )
+                if not reco_detail.hit or reco_detail.best_result is None:
+                    continue
+                score = float(getattr(reco_detail.best_result, "score", 0.0))
+                candidates.append((score, i))
+        if candidates:
+            score, month = max(candidates)
+            logger.debug(f"当前游戏月份为：{month}月 (模板得分={score:.3f})")
+            return month
+        if attempt < retries - 1:
+            logger.debug(f"未识别到当前游戏月份，重试 ({attempt + 1}/{retries})")
+            time.sleep(interval)
     logger.error("未识别到当前游戏月份")
     return -1
 
