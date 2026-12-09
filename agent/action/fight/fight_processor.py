@@ -177,8 +177,13 @@ def _recover_yearly_to_bigmap(context: Context, max_steps: int = YEARLY_RECOVERY
                 return False
             time.sleep(0.5)
             continue
-        logger.error("年度流程处于未知画面，停止恢复以避免盲点")
-        return False
+        # 未知画面多半是叙事对白这类没有按钮的弹窗，点一下即可关闭。
+        # 会花钱、会开战、会传送的界面（商城/战斗/旅行/粮食转换）都在上面
+        # 分流过了，这里点中心的风险可控，且循环有步数上限兜底。
+        logger.warning("年度流程处于未知画面，点击屏幕中心尝试关闭后继续")
+        context.run_task("ClickCenter_500ms")
+        time.sleep(0.5)
+        continue
     logger.error("年度流程恢复超过有界步数，停止")
     return False
 
