@@ -250,6 +250,7 @@
     "Event_HarvestFestivalDealWith": {
         "next": [
             "UI_MainWindows",
+            "[JumpBack]Event_HarvestFestivalFoodConfirm",
             "[JumpBack]Event_HarvestFestivalWorship",
             "[JumpBack]Event_HarvestFestivalPrePay",
             "[JumpBack]Event_HarvestFestivalAnnuaClosing",
@@ -283,6 +284,31 @@
         "next": [
             "Event_HarvestFestivalConfirm"
         ]
+    },
+    "Event_HarvestFestivalFoodConvert": {
+        "doc": "丰收节收获会弹出城堡的「粮食转换」面板，它的确定按钮在底部；通用确认节点的竖长 ROI 会把面板行内的数字误读成「确定」",
+        "recognition": "OCR",
+        "expected": "粮食转换",
+        "roi": [
+            200,
+            250,
+            320,
+            120
+        ],
+        "timeout": 2000
+    },
+    "Event_HarvestFestivalFoodConfirm": {
+        "recognition": "OCR",
+        "expected": "确定",
+        "roi": [
+            266,
+            960,
+            199,
+            120
+        ],
+        "action": "Click",
+        "post_delay": 500,
+        "timeout": 2000
     },
     "Event_HarvestFestivalConfirm": {
         "recognition": "OCR",

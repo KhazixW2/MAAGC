@@ -31,6 +31,10 @@ def _recovery_state(context: Context, img: Any = None) -> str:
     # 必须先处理弹窗，否则后续所有城市滑动都会落在遮罩上。
     if fight_utils.travel_dialog_open(context, img):
         return "travel_dialog"
+    # 丰收节收获会弹出城堡的「粮食转换」面板，它没有红色叉号、
+    # 也不属于商城，恢复流程必须认识它，否则会当成未知画面直接停摆。
+    if context.run_recognition("Event_HarvestFestivalFoodConvert", img).hit:
+        return "food_convert"
     # 商城页保留全局底栏，UI_MainWindows（底栏右下的佣兵团图标）会误命中，
     # 必须在大地图判据之前分流，否则会以为自己在地图上，永远退不出商城。
     if context.run_recognition("ShopScreen", img).hit:
@@ -154,6 +158,14 @@ def _recover_yearly_to_bigmap(context: Context, max_steps: int = YEARLY_RECOVERY
             # 覆盖面板：点右上角红色叉号关掉它，回到大地图
             result = context.run_task("PanelCloseButton")
             if not task_succeeded(result):
+                return False
+            time.sleep(0.5)
+            continue
+        if state == "food_convert":
+            # 粮食转换面板：点确定完成转换并关掉它
+            result = context.run_task("Event_HarvestFestivalFoodConfirm")
+            if not fight_utils.task_succeeded(result):
+                logger.error("关闭粮食转换面板失败")
                 return False
             time.sleep(0.5)
             continue
