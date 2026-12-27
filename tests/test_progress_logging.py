@@ -7,9 +7,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
-from action.fight import battle_action
-from action.fight.battle_action import BattleActions
-from action.fight.battle_map import BattleSessionState
+from action.fight.active_fight import battle_action
+from action.fight.active_fight.battle_action import BattleActions
+from action.fight.active_fight.battle_map import BattleSessionState
 from action.fight import fight_processor as fp
 from action.fight import fight_utils as fu
 from utils import logger
@@ -254,6 +254,7 @@ class ItemGainBannerEventTests(unittest.TestCase):
 
     class _Context:
         def __init__(self, banner_hit=True, bigmap_hit=True):
+            self.tasker = SimpleNamespace(stopping=False)
             self.banner_hit = banner_hit
             self.bigmap_hit = bigmap_hit
             self.tasks = []

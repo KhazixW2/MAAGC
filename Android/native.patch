@@ -1,0 +1,25 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -11,5 +11,11 @@
+ android {
+     namespace = "com.aliothmoon.maafw"
++
++    // NDK r26 llvm-strip misaligns the final LOAD segment in these prebuilt libraries.
++    packaging.jniLibs.keepDebugSymbols += setOf(
++        "**/libfastdeploy_ppocr.so",
++        "**/libopencv_world4.so",
++    )
+ 
+     defaultConfig {
+         externalNativeBuild {
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -4,5 +4,6 @@
+ 
+     <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.ACCESS_SUPERUSER" />
+ 
+     <!-- 应用自更新交给系统安装器；Android 8+ 仍需用户授予“安装未知应用” -->
+     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

@@ -522,14 +522,12 @@ class MarryProcessor(CustomAction):
         if not self._check_and_filter_by_age(context):
             return
 
-        # 通过年龄检查，占用处理名额
-        self._processed_count += 1
-
         # 3.3 提取血统信息并确定联姻目标
         target_race, target_country = self._evaluate_bloodline_and_get_target(context)
         self._current_race = target_race  # 记录当前种族，供后续面部特征识别使用
         if not target_country or target_country == "未知":
             logger.warning(f"未识别到联姻国家")
+            context.run_task("BackButton_500ms")
             return
 
         # 计算当前候选人的最大尝试次数（向上取整均分）
@@ -574,10 +572,11 @@ class MarryProcessor(CustomAction):
                     return False
                 else:
                     logger.info(f"年龄 {age} 小于45岁，考虑")
-        else:
-            logger.info("未识别到年龄信息, 跳过")
-
-        return True
+                    return True
+        logger.info("未识别到年龄信息，跳过")
+        if not recognize(context, "CastleMarryWindow").hit:
+            context.run_task("BackButton_500ms")
+        return False
 
     def _evaluate_bloodline_and_get_target(self, context: Context) -> tuple:
         """进入血统面板，评估血统并确定联姻国家和种族"""

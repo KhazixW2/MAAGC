@@ -132,6 +132,7 @@
     "timeout": 2000
   },
   "BigMapRewardToken": {
+    "enabled": false,
     "next": [
       "BigMapRewardTokenStart",
       "[JumpBack]UI_TaskPannelPageOpen",
@@ -151,7 +152,7 @@
     ],
     "next": [
       "[JumpBack]BigMapRewardToken1",
-      "[JumpBack]BigMapRewardToken2"
+      "BigMapRewardToken2"
     ],
     "timeout": 2000
   },
@@ -320,6 +321,7 @@
     ]
   },
   "BigMapMarket": {
+    "enabled": false,
     "next": [
       "BigMapMarketStart",
       "[JumpBack]UI_ReturnBigMap"
@@ -449,6 +451,7 @@
     ]
   },
   "BigMapMall": {
+    "enabled": false,
     "next": [
       "BigMapMallStart",
       "[JumpBack]UI_ReturnBigMap"

@@ -1,0 +1,29 @@
+assets: stage
+include:
+  - interface.json
+  - agent/**
+  - table/**
+  - resource/**
+  - LICENSE
+agent:
+  sourceDir: agent-dist
+  runtimes:
+    - location: bundle
+      executable: bin/python3
+      args: [-u, agent/android_main.py]
+      env:
+        PYTHONHOME: "{bundle}/prefix"
+        PYTHONPATH: "{bundle}/site-packages/pure.zip:{bundle}/site-packages"
+        LD_LIBRARY_PATH: "{bundle}/prefix/lib:{bundle}/site-packages/chaquopy/lib:{nativeLibs}"
+        MAAFW_BINARY_PATH: "{nativeLibs}"
+display:
+  foreground: true
+  presets:
+    - label: 720x1280
+      width: 720
+      height: 1280
+      dpi: 320
+app:
+  id: maagc
+  label: MAAGC
+  icon: ../assets/logo.png

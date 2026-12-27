@@ -639,7 +639,12 @@ class BattleActions:
             if detail
             else []
         )
-        labels = [text for text in texts if "回合" in text]
+        # MuMu 上部分战场会把「回合」读成「回哈」或「回哈合」。
+        # 只接收完整的标签、冒号和数字，避免把单独的血量数字当成回合。
+        labels = [
+            text for text in texts
+            if "回合" in text or re.fullmatch(r"回哈合?\s*[:：]\s*\d{1,3}", text.strip())
+        ]
         if not labels:
             return None
         number = self._extract_round_number(labels, texts)

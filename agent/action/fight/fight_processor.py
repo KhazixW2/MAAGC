@@ -60,6 +60,8 @@ def _recover_yearly_to_bigmap(context: Context, max_steps: int = YEARLY_RECOVERY
     last_event = None
     repeated_event_count = 0
     for step in range(max_steps):
+        if context.tasker.stopping:
+            return False
         img = screencap(context)
         if img is None:
             logger.error("年度恢复截图失败")
@@ -230,6 +232,8 @@ def preprocess_events(context: Context) -> bool:
     max_iterations = 15
     no_event_count = 0
     for i in range(max_iterations):
+        if context.tasker.stopping:
+            return False
         screenshot = screencap(context)
         event_type = detect_and_manage_event(context, screenshot)
 
@@ -348,6 +352,9 @@ def _ensure_at_target_city(context: Context, target_city: str) -> tuple:
                 # 出行方式按「免费 → 花钱 → 步行」尝试：花钱项能用交通工具、
                 # 省一个月游戏时间，所以排在步行之前。
                 travel_result = fight_utils.resolve_travel_dialog(context)
+                if travel_result == fight_utils.TRAVEL_MONTH:
+                    logger.info("跨城出行已消耗月份，先核对日历")
+                    return False, False
                 if travel_result == fight_utils.TRAVEL_TRAVELED:
                     logger.info("旅行弹窗已关闭，且已传送")
                     return True, True
@@ -933,10 +940,6 @@ class YearlyTaskProcessor(CustomAction):
         # 读取用户自定义的市场定时采购清单（格式 物品:年数）
         market_plan = _parse_market_purchase_plan(context)
 
-        if not _recover_yearly_to_bigmap(context):
-            logger.error("无法回到大地图界面")
-            return CustomAction.RunResult(success=False)
-
         months_data = context.get_node_data("YearlyTaskMonths")
         # logger.info(f"YearlyTaskMonths node_data: {months_data}")
         total_months = (
@@ -956,52 +959,71 @@ class YearlyTaskProcessor(CustomAction):
             logger.error(f"无效的年度任务月份数: {total_months}")
             return CustomAction.RunResult(success=False)
 
-        for month_offset in range(total_months):
+        month_offset = 0
+        previous_month = None
+        while month_offset < total_months:
             if context.tasker.stopping:
                 logger.info(f"已停止处理第 {month_offset + 1}/{total_months} 个月")
                 return CustomAction.RunResult(success=False)
             logger.debug(f"开始处理第 {month_offset + 1}/{total_months} 个月")
             fight_utils.yearly_progress.set_month(month_offset + 1, total_months)
             fight_utils.yearly_progress.update("恢复大地图")
-            completed = False
-            for attempt in range(YEARLY_MONTH_RETRIES):
+            next_month = None
+            # 恢复途中也可能过月（步行、战斗结算等）。重试前先对账，
+            # 最后一次失败后也再核对一次日历，不再多开一场战斗。
+            for attempt in range(YEARLY_MONTH_RETRIES + 1):
+                if context.tasker.stopping:
+                    return CustomAction.RunResult(success=False)
                 if not _recover_yearly_to_bigmap(context):
                     logger.error(
                         f"第 {month_offset + 1}/{total_months} 个月恢复失败，停止年度任务"
                     )
                     return CustomAction.RunResult(success=False)
-                previous_month = check_current_month(context)
-                if previous_month is None:
+                observed = check_current_month(context)
+                if observed is None:
                     logger.error("无法识别月度任务开始月份，停止而不盲目重试")
                     return CustomAction.RunResult(success=False)
+                if previous_month is not None and observed != previous_month:
+                    next_month = observed
+                    logger.info("恢复大地图时已确认过月，跳过重复接取")
+                    break
+                if attempt == YEARLY_MONTH_RETRIES:
+                    break
+                previous_month = observed
                 if process_single_month(context):
                     next_month = _wait_for_month_advance(context, previous_month)
                     if next_month is not None:
-                        logger.info(
-                            f"第 {month_offset + 1}/{total_months} 个月完成: "
-                            f"{previous_month} -> {next_month}"
-                        )
-                        completed = True
                         break
                 logger.warning(
                     f"第 {month_offset + 1}/{total_months} 个月未确认进度 "
                     f"({attempt + 1}/{YEARLY_MONTH_RETRIES})"
                 )
                 time.sleep(0.5)
-            if not completed:
+            if next_month is None:
                 logger.error(
                     f"第 {month_offset + 1}/{total_months} 个月达到重试上限，停止年度任务"
                 )
                 return CustomAction.RunResult(success=False)
 
-            # 市场定时采购：到点的月份把清单里所有到期物品各买一次；失败不影响年度任务。
-            due_items = [
-                (name, qty)
-                for name, interval, qty in market_plan
-                if (month_offset + 1) % interval == 0
-            ]
-            if due_items:
-                _run_market_purchases(context, due_items)
+            # 一次正常战斗消耗一个月，跨城步行再战斗可能合计两个月。
+            elapsed = (next_month - previous_month) % 12
+            if elapsed not in (1, 2) or month_offset + elapsed > total_months:
+                logger.error(f"游戏月份变化异常或超出计划：{previous_month} -> {next_month}")
+                return CustomAction.RunResult(success=False)
+            month_offset += elapsed
+            logger.info(
+                f"第 {month_offset}/{total_months} 个月完成: "
+                f"{previous_month} -> {next_month}"
+            )
+            previous_month = next_month
+            for due_month in range(month_offset - elapsed + 1, month_offset + 1):
+                due_items = [
+                    (name, qty)
+                    for name, interval, qty in market_plan
+                    if due_month % interval == 0
+                ]
+                if due_items:
+                    _run_market_purchases(context, due_items)
 
         logger.info("年度任务处理完成")
         return CustomAction.RunResult(success=True)

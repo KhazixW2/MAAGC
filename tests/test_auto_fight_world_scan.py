@@ -11,19 +11,19 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
-from action.fight import battle_vision
-from action.fight.battle_action import ActionKind, BattleActions
-from action.fight.battle_classify import GridClassifier, ThreatClassifier
-from action.fight.battle_geometry import is_adjacent_cell
-from action.fight.battle_map import (
+from action.fight.active_fight import battle_vision
+from action.fight.active_fight.battle_action import ActionKind, BattleActions
+from action.fight.active_fight.battle_classify import GridClassifier, ThreatClassifier
+from action.fight.active_fight.battle_geometry import is_adjacent_cell
+from action.fight.active_fight.battle_map import (
     BattleGrid,
     BattleRuntime,
     BattleSessionState,
     Cell,
     CellKind,
 )
-from action.fight.battle_mapping import BattleMapBuilder
-from action.fight.battle_strategy import BattleStrategy
+from action.fight.active_fight.battle_mapping import BattleMapBuilder
+from action.fight.active_fight.battle_strategy import BattleStrategy
 
 
 class RecordingClassifier:
@@ -120,15 +120,15 @@ class WorldViewScanTests(unittest.TestCase):
 
         with (
             patch(
-                "action.fight.battle_mapping.screencap",
+                "action.fight.active_fight.battle_mapping.screencap",
                 side_effect=lambda _context: next(frames),
             ),
             patch(
-                "action.fight.battle_vision.camera_motion",
+                "action.fight.active_fight.battle_vision.camera_motion",
                 return_value=(-120.0, 0.0, 1.0),
             ),
             patch(
-                "action.fight.battle_vision.camera_shift_is_real",
+                "action.fight.active_fight.battle_vision.camera_shift_is_real",
                 return_value=True,
             ),
         ):
@@ -271,7 +271,7 @@ class FocusKnownAllyTests(unittest.TestCase):
         )
 
         with patch(
-            "action.fight.battle_mapping.screencap", return_value=image
+            "action.fight.active_fight.battle_mapping.screencap", return_value=image
         ):
             focused = mapper.focus_known_ally(object(), round_seen=4)
 
@@ -434,7 +434,7 @@ class ActionKindTests(unittest.TestCase):
         )
         cell = Cell(2, 3, move_center=(300, 400), attack_center=(310, 410))
 
-        with patch("action.fight.battle_action.time.sleep"):
+        with patch("action.fight.active_fight.battle_action.time.sleep"):
             actions.click_cell(object(), cell, ActionKind.MOVE, "移动")
             actions.click_cell(object(), cell, ActionKind.ATTACK, "攻击")
 

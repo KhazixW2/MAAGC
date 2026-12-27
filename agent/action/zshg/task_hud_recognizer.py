@@ -166,19 +166,10 @@ class TaskHudRecognizer:
             offset_config["height"],
         ]
 
-    def scan_task_icon(
+    def scan_task_icons(
         self, context: Context, screenshot, template_path: str
-    ) -> Optional[Rect]:
-        """在截图中扫描特定任务图标
-
-        Args:
-            context: MAA上下文
-            screenshot: 截图
-            template_path: 图标模板路径
-
-        Returns:
-            找到则返回图标box，否则返回None
-        """
+    ) -> List[Rect]:
+        """同一图标可能对应多条委托，保留全部通过阈值筛选的匹配。"""
         reco_detail = context.run_recognition(
             "Hud_TaskIconMatch",
             screenshot,
@@ -189,9 +180,9 @@ class TaskHudRecognizer:
             },
         )
 
-        if reco_detail.hit and reco_detail.best_result:
-            return reco_detail.best_result.box
-        return None
+        if not reco_detail.hit:
+            return []
+        return [result.box for result in reco_detail.filtered_results]
 
     def recognize_all_task_icons(self, context: Context, screenshot) -> List[tuple]:
         """遍历所有任务图标，返回匹配到的图标信息
@@ -202,8 +193,7 @@ class TaskHudRecognizer:
         matched = []
         for icon_template in self.TASK_ICONS:
             task_type = icon_template.replace("Task/", "").replace(".png", "")
-            icon_box = self.scan_task_icon(context, screenshot, icon_template)
-            if icon_box:
+            for icon_box in self.scan_task_icons(context, screenshot, icon_template):
                 matched.append((task_type, icon_box))
         return matched
 
@@ -327,8 +317,11 @@ class TaskHudRecognizer:
                 f"任务: {task.task_name} | {task.task_type} | {level}级 | {task.task_description}"
             )
 
-        # 4. 筛选任务（只按等级筛选）
-        filtered = self._filter_tasks(task_list, max_level)
+        # 半露出的高等级任务不能挡住同屏可接任务，也不能点到已接任务的放弃按钮。
+        filtered = [
+            task for task in self._filter_tasks(task_list, max_level)
+            if task.accept_button_box and "接受" in task.action_text and "放弃" not in task.action_text
+        ]
         if not filtered:
             return None
 

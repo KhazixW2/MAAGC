@@ -10,7 +10,7 @@ from utils.screen import recognize, screencap, wait_until
 from utils.task import task_succeeded
 from action.zshg.task_hud_recognizer import TaskHudRecognizer
 
-from .battle_map import BattleSessionRegistry, session_key
+from .active_fight.battle_map import BattleSessionRegistry, session_key
 
 # 地图分层信号：底部出现「前往大陆」= 人在群岛层；出现「前往群岛」或
 # 主城可见 = 人在大陆层。fight_processor 与 pirate_raid_processor 共用，
@@ -554,19 +554,20 @@ def _click_travel_option(context: Context, option_node: str) -> bool:
 
 # 旅行弹窗的处理结果
 TRAVEL_TRAVELED = "traveled"  # 选到了出行方式，真的传送了
+TRAVEL_MONTH = "month"  # 步行或航海，须核对游戏日历
 TRAVEL_CLOSED = "closed"  # 只把弹窗关掉了，没有传送
 TRAVEL_FAILED = "failed"  # 弹窗还在，兜底也没生效
 
 
 def resolve_travel_dialog(context: Context) -> str:
-    """处理旅行弹窗，返回 TRAVEL_TRAVELED / TRAVEL_CLOSED / TRAVEL_FAILED。
+    """处理旅行弹窗，返回 TRAVEL_TRAVELED / TRAVEL_MONTH / TRAVEL_CLOSED / TRAVEL_FAILED。
 
     出行方式按「免费 → 花钱 → 步行」的顺序尝试：
 
     1. 免费项（传送，0 银币、不消耗月份）
     2. 花钱项（乘船/庄园传送）——能用交通工具，**省一个月游戏时间**，
        所以排在步行之前
-    3. 步行/航海（消耗 1 个月，年度月份计数会和游戏内月份错开一步）
+    3. 步行/航海（消耗 1 个月）
 
     三者都不可用时，用小窗右上角的关闭按钮兜底，保证弹窗一定关得掉，
     不再出现「卡在旅行弹窗里出不来」。注意「关掉了」不等于「传送了」：
@@ -588,7 +589,7 @@ def resolve_travel_dialog(context: Context) -> str:
 
     if _click_travel_option(context, "TravelDialog_WalkOption"):
         logger.info("旅行弹窗：已选择步行/航海（消耗 1 个月）")
-        return TRAVEL_TRAVELED
+        return TRAVEL_MONTH
 
     # 兜底：点小窗右上角的关闭按钮
     if task_succeeded(context.run_task("TravelDialog_CloseButton")):
@@ -637,6 +638,9 @@ def open_city_task_panel(context: Context, max_steps: int = 12) -> bool:
                 return False
             logger.info("进入任务板途中出现旅行弹窗，按免费→花钱→步行尝试出行方式")
             travel_result = resolve_travel_dialog(context)
+            if travel_result == TRAVEL_MONTH:
+                logger.info("步行或航海已消耗月份，返回年度流程核对日历")
+                return False
             if travel_result == TRAVEL_FAILED:
                 logger.warning("旅行弹窗无法处理，留在当前城市继续")
             elif travel_result == TRAVEL_CLOSED:
@@ -961,6 +965,10 @@ def _accept_new_task(context: Context) -> bool:
 
     if scan_current_pool():
         return True
+
+    if not (context.get_node_data("FindCityTask_Refresh") or {}).get("enabled", False):
+        logger.warning("没有合适的任务，水晶刷新已关闭")
+        return False
 
     # 整个列表只有黑名单、保护或非战斗任务时，使用页面提供的
     # 10 水晶刷新一次，然后从顶部重新扫描。单次调用最多消耗一次，

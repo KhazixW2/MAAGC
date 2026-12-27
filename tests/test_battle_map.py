@@ -6,14 +6,14 @@ _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "agent"))
 
-from action.fight.battle_map import (
+from action.fight.active_fight.battle_map import (
     BattleGrid,
     BattleMap,
     BattleSessionRegistry,
     CellKind,
     ClockwiseExplorer,
 )
-from action.fight.battle_strategy import astar_path, choose_move_candidate
+from action.fight.active_fight.battle_strategy import astar_path, choose_move_candidate
 
 
 def make_grid(

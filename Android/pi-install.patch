@@ -1,0 +1,21 @@
+diff --git a/app/src/main/java/com/aliothmoon/maafw/project/PiInstaller.kt b/app/src/main/java/com/aliothmoon/maafw/project/PiInstaller.kt
+--- a/app/src/main/java/com/aliothmoon/maafw/project/PiInstaller.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/project/PiInstaller.kt
+@@ -142,4 +142,9 @@
++    // Local builds from the same Git revision can ship different PI archives.
++    private val installMarker by lazy {
++        pkg.archiveCrc()?.let { "$versionCode:$it" } ?: versionCode.toString()
++    }
++
+     private fun isCurrentInstall(base: File, target: File): Boolean {
+         val marker = File(base, PI_MARKER_NAME)
+-        return target.isDirectory && marker.isFile && marker.readText().trim() == versionCode.toString()
++        return target.isDirectory && marker.isFile && marker.readText().trim() == installMarker
+     }
+@@ -166,5 +171,5 @@
+         ensureNoMedia(base)
+         rootsFile.writeText(roots.joinToString("\n"))
+-        marker.writeText(versionCode.toString())
++        marker.writeText(installMarker)
+         return target
+     }

@@ -1,0 +1,41 @@
+diff --git a/app/src/main/java/com/aliothmoon/maafw/ui/tasks/TasksPreviewSection.kt b/app/src/main/java/com/aliothmoon/maafw/ui/tasks/TasksPreviewSection.kt
+index 82bc4a4..87a987f 100644
+--- a/app/src/main/java/com/aliothmoon/maafw/ui/tasks/TasksPreviewSection.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/ui/tasks/TasksPreviewSection.kt
+@@ -265,11 +265,20 @@ internal fun FullscreenPreview(
+         onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+     }
+ 
+-    // 虚拟屏是横的，竖着看只有中间一条；退出时还原用户原本的方向设置
+-    DisposableEffect(activity) {
++    // 方向跟随画面本身：横屏资源全屏时横屏，竖屏资源（如 1080x1920）保持竖屏，
++    // 否则竖屏游戏会被硬翻成横屏，画面只剩中间一条；退出时还原进来前的方向设置
++    DisposableEffect(activity, resolution) {
+         val original = activity?.requestedOrientation
+-        if (activity?.resources?.configuration?.orientation != Configuration.ORIENTATION_LANDSCAPE) {
+-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
++        val landscape = resolution.width > resolution.height
++        val target = if (landscape) {
++            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
++        } else {
++            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
++        }
++        val current = activity?.resources?.configuration?.orientation
++        val want = if (landscape) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
++        if (current != want) {
++            activity?.requestedOrientation = target
+         }
+         onDispose { if (original != null) activity.requestedOrientation = original }
+     }
+diff --git a/build-logic/convention/src/main/kotlin/com/aliothmoon/maafw/gradle/BuildProfile.kt b/build-logic/convention/src/main/kotlin/com/aliothmoon/maafw/gradle/BuildProfile.kt
+index 7704259..71de8c1 100644
+--- a/build-logic/convention/src/main/kotlin/com/aliothmoon/maafw/gradle/BuildProfile.kt
++++ b/build-logic/convention/src/main/kotlin/com/aliothmoon/maafw/gradle/BuildProfile.kt
+@@ -205,7 +205,6 @@ private fun Map<*, *>.toResolutionPreset(): ResolutionPresetSpec {
+     val width = int("width")
+     val height = int("height")
+     val dpi = int("dpi")
+-    require(width > height) { "display.presets[] must be landscape, got ${width}x$height" }
+     require(dpi in PRESET_DPI_RANGE) { "display.presets[].dpi must be within $PRESET_DPI_RANGE, got $dpi" }
+     val label = text("label") ?: "${height}P"
+     // The label is one field of a pipe separated BuildConfig string literal

@@ -8,8 +8,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
-from action.fight.battle_action import BattleActions  # noqa: E402
-from action.fight.battle_map import BattleSessionState  # noqa: E402
+from action.fight.active_fight.battle_action import BattleActions  # noqa: E402
+from action.fight.active_fight.battle_map import BattleSessionState  # noqa: E402
 
 
 def _frame(value: int = 0) -> np.ndarray:
@@ -83,6 +83,11 @@ class RoundNumberTest(unittest.TestCase):
         """“回合:5”整句能读出回合数字。"""
         context = _Context([["回合:5"]])
         self.assertEqual(self._probe().read_round_number(context, None), 5)
+
+    def test_round_label_on_mumu(self):
+        for text, expected in (("回哈：8", 8), ("回哈合: 12", 12), ("回哈8", None), ("哈：8", None)):
+            with self.subTest(text=text):
+                self.assertEqual(self._probe().read_round_number(_Context([[text]]), None), expected)
 
     def test_read_round_number_from_split_boxes(self):
         """标签与数字被拆成两个文本框时也能读出数字。"""
@@ -176,7 +181,7 @@ class RoundBaselineTest(unittest.TestCase):
         context = _ButtonContext([], round_texts=[[], ["回合:7"]])
         probe = self._probe()
         with patch(
-            "action.fight.battle_action.screencap", return_value=_frame(0)
+            "action.fight.active_fight.battle_action.screencap", return_value=_frame(0)
         ):
             baseline = probe.acquire_round_baseline(
                 context, _frame(0), timeout=1.0
@@ -190,7 +195,7 @@ class RoundBaselineTest(unittest.TestCase):
         context = _ButtonContext([], round_texts=[[], [], []])
         probe = self._probe(session)
         with patch(
-            "action.fight.battle_action.screencap", return_value=_frame(0)
+            "action.fight.active_fight.battle_action.screencap", return_value=_frame(0)
         ):
             baseline = probe.acquire_round_baseline(
                 context, _frame(0), timeout=0.3
@@ -208,7 +213,7 @@ class RoundAdvanceTest(unittest.TestCase):
 
     def _wait(self, probe, context, baseline=None, timeout=1.2):
         with patch(
-            "action.fight.battle_action.screencap", return_value=_frame(0)
+            "action.fight.active_fight.battle_action.screencap", return_value=_frame(0)
         ):
             return probe.wait_for_round_advance(
                 context, baseline, timeout=timeout
@@ -250,7 +255,7 @@ class RoundAdvanceTest(unittest.TestCase):
         context = _ButtonContext([False])
         probe = self._probe()
         with patch(
-            "action.fight.battle_action.screencap", return_value=_frame(0)
+            "action.fight.active_fight.battle_action.screencap", return_value=_frame(0)
         ):
             self.assertTrue(
                 probe.wait_for_end_round_button_hidden(context, timeout=0.6)
@@ -261,7 +266,7 @@ class RoundAdvanceTest(unittest.TestCase):
         context = _ButtonContext([True])
         probe = self._probe()
         with patch(
-            "action.fight.battle_action.screencap", return_value=_frame(0)
+            "action.fight.active_fight.battle_action.screencap", return_value=_frame(0)
         ):
             self.assertFalse(
                 probe.wait_for_end_round_button_hidden(context, timeout=0.6)
@@ -272,7 +277,7 @@ class RoundAdvanceTest(unittest.TestCase):
         context = _ButtonContext([False, True])
         probe = self._probe()
         with patch(
-            "action.fight.battle_action.screencap", return_value=_frame(0)
+            "action.fight.active_fight.battle_action.screencap", return_value=_frame(0)
         ):
             self.assertFalse(
                 probe.wait_for_end_round_button_hidden(context, timeout=0.6)

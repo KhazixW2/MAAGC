@@ -3,10 +3,10 @@
 本模块只负责流程编排——什么时候建图、什么时候让角色行动、什么时候结束
 回合——不再自己实现任何识别或操作逻辑：
 
-- :class:`~action.fight.battle_classify.GridClassifier` 识别格子内容
-- :class:`~action.fight.battle_mapping.BattleMapBuilder` 维护局部与全局地图
-- :class:`~action.fight.battle_strategy.BattleStrategy` 决定每个角色做什么
-- :class:`~action.fight.battle_action.BattleActions` 执行所有游戏操作
+- :class:`~action.fight.active_fight.battle_classify.GridClassifier` 识别格子内容
+- :class:`~action.fight.active_fight.battle_mapping.BattleMapBuilder` 维护局部与全局地图
+- :class:`~action.fight.active_fight.battle_strategy.BattleStrategy` 决定每个角色做什么
+- :class:`~action.fight.active_fight.battle_action.BattleActions` 执行所有游戏操作
 """
 
 import os

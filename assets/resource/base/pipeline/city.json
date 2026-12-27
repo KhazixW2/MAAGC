@@ -481,15 +481,16 @@
     },
     "FightRoundNumber": {
         "recognition": "OCR",
+        "only_rec": true,
         "expected": [
             "回合\\s*[:：]?\\s*\\d*",
             "\\d+"
         ],
         "roi": [
-            570,
-            1160,
-            150,
-            55
+            579,
+            1159,
+            126,
+            36
         ],
         "rate_limit": 0,
         "pre_delay": 0,
